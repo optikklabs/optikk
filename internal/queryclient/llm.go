@@ -3,6 +3,7 @@ package queryclient
 import (
 	"context"
 	"fmt"
+	"net/url"
 )
 
 // LLMApp mirrors query/internal/modules/llm.App.
@@ -35,10 +36,11 @@ func (c *Client) ListLLMApps(ctx context.Context, startMs, endMs int64) (*LLMApp
 
 // LLMTimeseries returns the LLM metric timeseries (analytical JSON).
 func (c *Client) LLMTimeseries(ctx context.Context, startMs, endMs int64, metric string) (any, error) {
-	path := fmt.Sprintf("/v1/llm/timeseries?startTime=%d&endTime=%d", startMs, endMs)
+	params := rangeParams(startMs, endMs)
 	if metric != "" {
-		path += "&metric=" + metric
+		params.Set("metric", metric)
 	}
+	path := "/v1/llm/timeseries?" + params.Encode()
 	var resp any
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
@@ -48,10 +50,11 @@ func (c *Client) LLMTimeseries(ctx context.Context, startMs, endMs int64, metric
 
 // LLMCostBreakdown returns cost broken down by the given dimension (JSON).
 func (c *Client) LLMCostBreakdown(ctx context.Context, startMs, endMs int64, groupBy string) (any, error) {
-	path := fmt.Sprintf("/v1/llm/cost/breakdown?startTime=%d&endTime=%d", startMs, endMs)
+	params := rangeParams(startMs, endMs)
 	if groupBy != "" {
-		path += "&groupBy=" + groupBy
+		params.Set("groupBy", groupBy)
 	}
+	path := "/v1/llm/cost/breakdown?" + params.Encode()
 	var resp any
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
@@ -72,7 +75,7 @@ func (c *Client) LLMTracesQuery(ctx context.Context, startMs, endMs int64, limit
 // LLMTraceDetail returns the full detail of one LLM trace (JSON).
 func (c *Client) LLMTraceDetail(ctx context.Context, traceID string) (any, error) {
 	var resp any
-	if err := c.do(ctx, "GET", fmt.Sprintf("/v1/llm/traces/%s", traceID), nil, &resp); err != nil {
+	if err := c.do(ctx, "GET", "/v1/llm/traces/"+url.PathEscape(traceID), nil, &resp); err != nil {
 		return nil, err
 	}
 	return resp, nil

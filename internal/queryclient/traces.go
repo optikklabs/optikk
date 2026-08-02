@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"time"
 
 	"github.com/optikklabs/optikk/internal/dsl"
 )
@@ -21,21 +20,22 @@ type TracesQueryRequest struct {
 
 // Trace is a single trace search result.
 type Trace struct {
-	TraceID       string    `json:"traceId"`
-	RootService   string    `json:"rootService"`
-	RootOperation string    `json:"rootOperation"`
-	RootStatus    string    `json:"rootStatus"`
-	DurationNs    uint64    `json:"durationNs"`
-	SpanCount     int       `json:"spanCount"`
-	HasError      bool      `json:"hasError"`
-	StartTime     time.Time `json:"startTime"`
-	ServiceSet    []string  `json:"serviceSet,omitempty"`
+	TraceID       string   `json:"traceId"`
+	RootService   string   `json:"rootService"`
+	RootOperation string   `json:"rootOperation"`
+	RootStatus    string   `json:"rootStatus"`
+	StartMs       uint64   `json:"startMs"`
+	DurationMs    float64  `json:"durationMs"`
+	SpanCount     uint32   `json:"spanCount"`
+	HasError      bool     `json:"hasError"`
+	ServiceSet    []string `json:"serviceSet,omitempty"`
 }
 
 // PageInfo carries cursor-based pagination state.
 type PageInfo struct {
-	HasNextPage bool   `json:"hasNextPage"`
-	EndCursor   string `json:"endCursor"`
+	HasMore    bool   `json:"hasMore"`
+	NextCursor string `json:"nextCursor,omitempty"`
+	Limit      int    `json:"limit"`
 }
 
 // TracesQueryResponse wraps trace search results.
@@ -64,7 +64,21 @@ func (c *Client) SearchTraces(ctx context.Context, req TracesQueryRequest) (*Tra
 // GetTrace returns the full span tree for a trace.
 func (c *Client) GetTrace(ctx context.Context, traceID string) (any, error) {
 	var resp any
-	if err := c.do(ctx, "GET", fmt.Sprintf("/v1/traces/%s", traceID), nil, &resp); err != nil {
+	if err := c.do(ctx, "GET", "/v1/traces/"+url.PathEscape(traceID), nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+// GetTraceRange returns the consolidated trace detail for an explicit range.
+func (c *Client) GetTraceRange(ctx context.Context, traceID string, startMs, endMs int64) (any, error) {
+	return c.GetJSON(ctx, "/v1/traces/"+url.PathEscape(traceID), rangeParams(startMs, endMs))
+}
+
+// TraceFacets returns facet counts for matching traces.
+func (c *Client) TraceFacets(ctx context.Context, req TracesTrendRequest) (any, error) {
+	var resp any
+	if err := c.do(ctx, "POST", "/v1/traces/facets", req, &resp); err != nil {
 		return nil, err
 	}
 	return resp, nil
@@ -82,7 +96,7 @@ func (c *Client) TraceTrend(ctx context.Context, req TracesTrendRequest) (any, e
 // traceSubresource GETs an analytical sub-resource of a trace as raw JSON.
 func (c *Client) traceSubresource(ctx context.Context, traceID, sub string) (any, error) {
 	var resp any
-	if err := c.do(ctx, "GET", fmt.Sprintf("/v1/traces/%s/%s", traceID, sub), nil, &resp); err != nil {
+	if err := c.do(ctx, "GET", "/v1/traces/"+url.PathEscape(traceID)+"/"+sub, nil, &resp); err != nil {
 		return nil, err
 	}
 	return resp, nil

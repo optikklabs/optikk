@@ -71,7 +71,7 @@ func TestWriteResultUsesHumanRendererOnTable(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(&out)
 
-	if err := writeResult(cmd, app, struct{}{}, func(w io.Writer) { w.Write([]byte("human\n")) }); err != nil {
+	if err := writeResult(cmd, app, struct{}{}, func(w io.Writer) { _, _ = w.Write([]byte("human\n")) }); err != nil {
 		t.Fatal(err)
 	}
 	if out.String() != "human\n" {

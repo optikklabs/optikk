@@ -60,13 +60,17 @@ func runUpdate(cmd *cobra.Command, app *App, opts updateOptions) error {
 	}
 
 	if !selfupdate.IsNewer(version, rel.Version) {
-		fmt.Fprintf(out, "optikk %s is already the latest release.\n", version)
-		return nil
+		_, err := fmt.Fprintf(out, "optikk %s is already the latest release.\n", version)
+		return err
 	}
 
 	if opts.check {
-		fmt.Fprintf(out, "Update available: %s → %s\n", version, rel.Version)
-		fmt.Fprintf(out, "Install it with: optikk update\n")
+		if _, err := fmt.Fprintf(out, "Update available: %s → %s\n", version, rel.Version); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(out, "Install it with: optikk update\n"); err != nil {
+			return err
+		}
 		return SilentExitError{Code: 1}
 	}
 
@@ -95,17 +99,19 @@ func runUpdate(cmd *cobra.Command, app *App, opts updateOptions) error {
 			return err
 		}
 		if !ok {
-			fmt.Fprintln(out, "Cancelled.")
-			return nil
+			_, err := fmt.Fprintln(out, "Cancelled.")
+			return err
 		}
 	}
 
-	fmt.Fprintf(out, "Downloading optikk %s…\n", rel.Tag)
+	if _, err := fmt.Fprintf(out, "Downloading optikk %s…\n", rel.Tag); err != nil {
+		return err
+	}
 	if err := updater.Install(cmd.Context(), rel, dest); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "✓ Updated optikk %s → %s (%s)\n", version, rel.Version, dest)
-	return nil
+	_, err = fmt.Fprintf(out, "✓ Updated optikk %s → %s (%s)\n", version, rel.Version, dest)
+	return err
 }
 
 // resolveRelease picks the release to install: an explicit version, or latest.
@@ -118,7 +124,9 @@ func resolveRelease(ctx context.Context, u *selfupdate.Updater, target string) (
 
 // confirmUpdate asks before replacing the binary on disk.
 func confirmUpdate(cmd *cobra.Command, newVersion, dest string) (bool, error) {
-	fmt.Fprintf(cmd.OutOrStdout(), "Update optikk %s → %s at %s? [y/N]: ", version, newVersion, dest)
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Update optikk %s → %s at %s? [y/N]: ", version, newVersion, dest); err != nil {
+		return false, fmt.Errorf("write confirmation prompt: %w", err)
+	}
 	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	if err != nil {
 		if err == io.EOF {

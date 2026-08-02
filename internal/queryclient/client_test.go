@@ -2,9 +2,12 @@ package queryclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/optikklabs/optikk/internal/clierr"
@@ -22,7 +25,7 @@ func kindOf(t *testing.T, err error) clierr.Kind {
 func TestDoClassifiesAuthFailure(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte(`{"success":false,"error":{"code":"UNAUTHORIZED","message":"token expired"}}`))
+		_, _ = w.Write([]byte(`{"success":false,"error":{"code":"UNAUTHORIZED","message":"token expired"}}`))
 	}))
 	defer ts.Close()
 
@@ -35,7 +38,7 @@ func TestDoClassifiesAuthFailure(t *testing.T) {
 func TestDoClassifiesAPIFailure(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`{"success":false,"error":{"code":"QUERY_TIMEOUT","message":"too slow"}}`))
+		_, _ = w.Write([]byte(`{"success":false,"error":{"code":"QUERY_TIMEOUT","message":"too slow"}}`))
 	}))
 	defer ts.Close()
 
@@ -58,10 +61,14 @@ func TestDoClassifiesNetworkFailure(t *testing.T) {
 }
 
 func TestErrorGroupPaths(t *testing.T) {
-	var gotPath, gotQuery string
+	var gotPath, gotMethod string
+	var gotBody map[string]any
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
-		w.Write([]byte(`{"success":true,"data":{"results":[{"group_id":"g1","sample_trace_id":"t1"}],"pageInfo":{"hasMore":false}}}`))
+		gotPath, gotMethod = r.URL.Path, r.Method
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{"results":[{"groupId":"g1","sampleTraceId":"t1"}],"pageInfo":{"hasMore":false}}}`))
 	}))
 	defer ts.Close()
 
@@ -69,11 +76,18 @@ func TestErrorGroupPaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListErrorGroups: %v", err)
 	}
-	if gotPath != "/api/v1/errors/groups" {
+	if gotPath != "/api/v1/errors/groups/query" {
 		t.Errorf("path = %q", gotPath)
 	}
-	if gotQuery != "startTime=1000&endTime=2000&limit=50&serviceName=checkout+svc" {
-		t.Errorf("query = %q", gotQuery)
+	if gotMethod != http.MethodPost {
+		t.Errorf("method = %q", gotMethod)
+	}
+	if gotBody["startTime"] != float64(1000) || gotBody["limit"] != float64(50) {
+		t.Errorf("body = %#v", gotBody)
+	}
+	services, ok := gotBody["services"].([]any)
+	if !ok || len(services) != 1 || services[0] != "checkout svc" {
+		t.Errorf("services = %#v", gotBody["services"])
 	}
 	if len(resp.Results) != 1 || resp.Results[0].SampleTraceID != "t1" {
 		t.Errorf("decode = %+v, want one group with sample_trace_id t1", resp)
@@ -82,10 +96,10 @@ func TestErrorGroupPaths(t *testing.T) {
 
 func TestIngestionSummaryDecodesTotals(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/ingestion/summary" {
+		if r.URL.Path != "/api/v1/ingestion/overview" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		w.Write([]byte(`{"success":true,"data":{"totals":{"logs":5,"spans":7,"metricDatapoints":11,"records":23}}}`))
+		_, _ = w.Write([]byte(`{"success":true,"data":{"summary":{"totals":{"logs":5,"spans":7,"metricDatapoints":11,"records":23}}}}`))
 	}))
 	defer ts.Close()
 
@@ -102,7 +116,7 @@ func TestLogsByTracePath(t *testing.T) {
 	var gotPath string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
-		w.Write([]byte(`{"success":true,"data":[{"id":"1","body":"hello"}]}`))
+		_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"1","body":"hello"}]}`))
 	}))
 	defer ts.Close()
 
@@ -115,5 +129,80 @@ func TestLogsByTracePath(t *testing.T) {
 	}
 	if len(logs) != 1 || logs[0].Body != "hello" {
 		t.Errorf("decode = %+v", logs)
+	}
+}
+
+func TestGetJSONEncodesQueryValues(t *testing.T) {
+	var rawQuery string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"success":true,"data":{"ok":true}}`))
+	}))
+	defer ts.Close()
+
+	_, err := New(ts.URL, "tok", 0).GetJSON(context.Background(), "/v1/test", url.Values{
+		"service": {"checkout & billing"},
+		"tags":    {"one", "two"},
+	})
+	if err != nil {
+		t.Fatalf("GetJSON: %v", err)
+	}
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		t.Fatalf("ParseQuery: %v", err)
+	}
+	if values.Get("service") != "checkout & billing" || strings.Join(values["tags"], ",") != "one,two" {
+		t.Errorf("query values = %#v", values)
+	}
+}
+
+func TestMuteMonitorUsesNativeDurationField(t *testing.T) {
+	var body map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{}}`))
+	}))
+	defer ts.Close()
+
+	if err := New(ts.URL, "tok", 0).MuteMonitor(context.Background(), 7, 3600); err != nil {
+		t.Fatalf("MuteMonitor: %v", err)
+	}
+	if body["durationSec"] != float64(3600) {
+		t.Errorf("body = %#v, want durationSec", body)
+	}
+	if _, exists := body["duration_sec"]; exists {
+		t.Errorf("body contains obsolete duration_sec: %#v", body)
+	}
+}
+
+func TestDashboardListDecodesNativeEnvelope(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"data":{"items":[{"id":4,"name":"API","iconColor":"blue","isFavorite":true,"createdAt":"2026-01-01T00:00:00Z"}],"total":1}}`))
+	}))
+	defer ts.Close()
+
+	pages, err := New(ts.URL, "tok", 0).ListDashboards(context.Background(), "", "", false, 50, 0)
+	if err != nil {
+		t.Fatalf("ListDashboards: %v", err)
+	}
+	if len(pages) != 1 || pages[0].IconColor != "blue" || !pages[0].IsFavorite {
+		t.Errorf("pages = %#v", pages)
+	}
+}
+
+func TestTraceSearchDecodesNativeTimingFields(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"data":{"results":[{"traceId":"t1","startMs":1000,"durationMs":12.5,"rootService":"api","rootOperation":"GET /","spanCount":2,"hasError":false}],"pageInfo":{"hasMore":false,"limit":20}}}`))
+	}))
+	defer ts.Close()
+
+	resp, err := New(ts.URL, "tok", 0).SearchTraces(context.Background(), TracesQueryRequest{StartTime: 1, EndTime: 2, Limit: 20})
+	if err != nil {
+		t.Fatalf("SearchTraces: %v", err)
+	}
+	if len(resp.Results) != 1 || resp.Results[0].StartMs != 1000 || resp.Results[0].DurationMs != 12.5 {
+		t.Errorf("response = %#v", resp)
 	}
 }

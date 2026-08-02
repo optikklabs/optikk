@@ -24,6 +24,7 @@ func newAuthCmd(app *App) *cobra.Command {
 		newAuthStatusCmd(app),
 		newAuthLogoutCmd(app),
 	)
+	cmd.AddCommand(newAuthNativeCommands(app)...)
 	return cmd
 }
 
@@ -53,9 +54,9 @@ func newAuthLoginCmd(app *App) *cobra.Command {
 			}
 			doc := authDoc{Status: "authenticated", Email: email, API: apiBase, TokenPath: tokenPath}
 			return writeResult(cmd, app, doc, func(w io.Writer) {
-				fmt.Fprintf(w, "✓ Authenticated as %s\n", email)
-				fmt.Fprintf(w, "  API: %s\n", apiBase)
-				fmt.Fprintf(w, "  Token cached at %s\n", tokenPath)
+				_, _ = fmt.Fprintf(w, "✓ Authenticated as %s\n", email)
+				_, _ = fmt.Fprintf(w, "  API: %s\n", apiBase)
+				_, _ = fmt.Fprintf(w, "  Token cached at %s\n", tokenPath)
 			})
 		},
 	}
@@ -96,7 +97,7 @@ func newAuthLogoutCmd(app *App) *cobra.Command {
 				return err
 			}
 			return writeResult(cmd, app, authDoc{Status: "logged_out"}, func(w io.Writer) {
-				fmt.Fprintln(w, "✓ Logged out (token cleared)")
+				_, _ = fmt.Fprintln(w, "✓ Logged out (token cleared)")
 			})
 		},
 	}
@@ -121,6 +122,8 @@ func decodeJWTClaims(token string) map[string]any {
 		return nil
 	}
 	var claims map[string]any
-	json.Unmarshal(b, &claims)
+	if err := json.Unmarshal(b, &claims); err != nil {
+		return nil
+	}
 	return claims
 }

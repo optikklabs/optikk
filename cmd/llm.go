@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"net/url"
 
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
@@ -20,6 +21,7 @@ func newLLMCmd(app *App) *cobra.Command {
 		newLLMTracesCmd(app),
 		newLLMTraceGetCmd(app),
 	)
+	cmd.AddCommand(newLLMNativeCommands(app)...)
 	return cmd
 }
 
@@ -110,8 +112,10 @@ func newLLMTimeseriesCmd(app *App) *cobra.Command {
 }
 
 func newLLMTracesCmd(app *App) *cobra.Command {
-	var from, to string
+	var from, to, cursor, status string
+	var services, vendors, models []string
 	var limit int
+	var minDurationMs float64
 	cmd := &cobra.Command{
 		Use:     "traces",
 		Short:   "Search LLM traces",
@@ -121,7 +125,26 @@ func newLLMTracesCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.LLMTracesQuery(cmd.Context(), startMs, endMs, limit)
+			body := map[string]any{"startTime": startMs, "endTime": endMs, "limit": limit}
+			if cursor != "" {
+				body["cursor"] = cursor
+			}
+			if status != "" {
+				body["status"] = status
+			}
+			if len(services) > 0 {
+				body["services"] = services
+			}
+			if len(vendors) > 0 {
+				body["vendors"] = vendors
+			}
+			if len(models) > 0 {
+				body["models"] = models
+			}
+			if cmd.Flags().Changed("min-duration-ms") {
+				body["minDurationMs"] = minDurationMs
+			}
+			resp, err := client.PostJSON(cmd.Context(), "/v1/llm/traces/query", body)
 			if err != nil {
 				return err
 			}
@@ -130,25 +153,34 @@ func newLLMTracesCmd(app *App) *cobra.Command {
 	}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().IntVar(&limit, "limit", 20, "max results")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "pagination cursor")
+	cmd.Flags().StringVar(&status, "status", "", "status filter")
+	cmd.Flags().StringSliceVar(&services, "services", nil, "service filters")
+	cmd.Flags().StringSliceVar(&vendors, "vendors", nil, "vendor filters")
+	cmd.Flags().StringSliceVar(&models, "models", nil, "model filters")
+	cmd.Flags().Float64Var(&minDurationMs, "min-duration-ms", 0, "minimum trace duration in milliseconds")
 	return cmd
 }
 
 func newLLMTraceGetCmd(app *App) *cobra.Command {
-	return &cobra.Command{
+	var from, to string
+	cmd := &cobra.Command{
 		Use:   "trace <traceId>",
 		Short: "Get full detail for one LLM trace",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 			if err != nil {
 				return err
 			}
-			out := resolveOutput(cmd, app)
-			resp, err := client.LLMTraceDetail(cmd.Context(), args[0])
+			path := "/v1/llm/traces/" + url.PathEscape(args[0])
+			resp, err := client.GetJSON(cmd.Context(), path, rangeValues(startMs, endMs))
 			if err != nil {
 				return err
 			}
 			return out.WriteJSON(resp)
 		},
 	}
+	addRangeFlags(cmd, &from, &to)
+	return cmd
 }

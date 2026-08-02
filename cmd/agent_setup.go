@@ -33,8 +33,8 @@ func newAgentSetupCmd(app *App) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				fmt.Fprint(cmd.OutOrStdout(), guide)
-				return nil
+				_, err = fmt.Fprint(cmd.OutOrStdout(), guide)
+				return err
 			}
 
 			doc := agentSetupDoc{Written: []string{}, Updated: []string{}}
@@ -73,10 +73,10 @@ func newAgentSetupCmd(app *App) *cobra.Command {
 
 			return writeResult(cmd, app, doc, func(w io.Writer) {
 				for _, p := range doc.Written {
-					fmt.Fprintf(w, "✓ wrote %s\n", p)
+					_, _ = fmt.Fprintf(w, "✓ wrote %s\n", p)
 				}
 				for _, p := range doc.Updated {
-					fmt.Fprintf(w, "✓ updated %s\n", p)
+					_, _ = fmt.Fprintf(w, "✓ updated %s\n", p)
 				}
 			})
 		},

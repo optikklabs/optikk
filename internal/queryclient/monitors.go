@@ -4,40 +4,44 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strconv"
 	"time"
 )
 
 // Monitor mirrors query/internal/modules/alerting/monitors models.
 type Monitor struct {
-	ID        int64           `json:"id"`
-	Name      string          `json:"name"`
-	Type      string          `json:"type"`
-	Status    string          `json:"status"`
-	Priority  string          `json:"priority"`
-	Muted     bool            `json:"muted"`
-	MutedAt   *time.Time      `json:"muted_at,omitempty"`
-	MuteUntil *time.Time      `json:"mute_until,omitempty"`
-	Tags      []string        `json:"tags,omitempty"`
-	Query     json.RawMessage `json:"query,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID         int64           `json:"id"`
+	Name       string          `json:"name"`
+	Type       string          `json:"type"`
+	Status     string          `json:"status"`
+	Priority   string          `json:"priority"`
+	MutedUntil *time.Time      `json:"mutedUntil,omitempty"`
+	Tags       []string        `json:"tags,omitempty"`
+	Query      json.RawMessage `json:"query,omitempty"`
+	CreatedAt  time.Time       `json:"createdAt"`
+	UpdatedAt  time.Time       `json:"updatedAt"`
 }
 
 // ListMonitors lists monitors with optional filters.
-func (c *Client) ListMonitors(ctx context.Context, status, monType, priority, search string, limit, offset int) ([]Monitor, error) {
-	path := fmt.Sprintf("/v1/monitors?limit=%d&offset=%d", limit, offset)
+func (c *Client) ListMonitors(ctx context.Context, status, monType, priority, search string, muted *bool, limit, offset int) ([]Monitor, error) {
+	params := url.Values{"limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
 	if status != "" {
-		path += "&status=" + status
+		params.Set("status", status)
 	}
 	if monType != "" {
-		path += "&type=" + monType
+		params.Set("type", monType)
 	}
 	if priority != "" {
-		path += "&priority=" + priority
+		params.Set("priority", priority)
 	}
 	if search != "" {
-		path += "&q=" + search
+		params.Set("q", search)
 	}
+	if muted != nil {
+		params.Set("muted", strconv.FormatBool(*muted))
+	}
+	path := "/v1/monitors?" + params.Encode()
 	var resp struct {
 		Items []Monitor `json:"items"`
 	}
@@ -81,7 +85,7 @@ func (c *Client) DeleteMonitor(ctx context.Context, id int64) error {
 
 // MuteMonitor mutes a monitor for the given duration in seconds.
 func (c *Client) MuteMonitor(ctx context.Context, id int64, durationSec int) error {
-	body := map[string]int{"duration_sec": durationSec}
+	body := map[string]int{"durationSec": durationSec}
 	return c.do(ctx, "POST", fmt.Sprintf("/v1/monitors/%d/mute", id), body, nil)
 }
 

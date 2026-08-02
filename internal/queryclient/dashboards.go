@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -13,22 +15,19 @@ type DashboardPage struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description,omitempty"`
 	Icon        string    `json:"icon,omitempty"`
-	IconColor   string    `json:"icon_color,omitempty"`
+	IconColor   string    `json:"iconColor,omitempty"`
 	Tags        []string  `json:"tags,omitempty"`
-	IsFavorite  bool      `json:"is_favorite"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	IsFavorite  bool      `json:"isFavorite"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 // DashboardWidget mirrors a dashboard widget.
 type DashboardWidget struct {
-	ID            int64           `json:"id"`
-	Title         string          `json:"title,omitempty"`
-	PanelType     string          `json:"panel_type"`
-	LayoutVariant string          `json:"layout_variant,omitempty"`
-	Spec          json.RawMessage `json:"spec"`
-	Layout        json.RawMessage `json:"layout"`
-	Position      int             `json:"position"`
+	ID       int64           `json:"id"`
+	PageID   int64           `json:"pageId"`
+	Spec     json.RawMessage `json:"spec"`
+	Position int             `json:"position"`
 }
 
 // CreatePageRequest mirrors the backend DTO.
@@ -36,9 +35,9 @@ type CreatePageRequest struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
 	Icon        string   `json:"icon,omitempty"`
-	IconColor   string   `json:"icon_color,omitempty"`
+	IconColor   string   `json:"iconColor,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
-	IsFavorite  bool     `json:"is_favorite"`
+	IsFavorite  bool     `json:"isFavorite"`
 }
 
 // DashboardExport is the full export shape (page + widgets).
@@ -48,19 +47,25 @@ type DashboardExport struct {
 }
 
 // ListDashboards returns all dashboard pages.
-func (c *Client) ListDashboards(ctx context.Context, search, tag string, limit, offset int) ([]DashboardPage, error) {
-	path := fmt.Sprintf("/v1/dashboard-pages?limit=%d&offset=%d", limit, offset)
+func (c *Client) ListDashboards(ctx context.Context, search, tag string, favorite bool, limit, offset int) ([]DashboardPage, error) {
+	params := url.Values{"limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
 	if search != "" {
-		path += "&search=" + search
+		params.Set("q", search)
 	}
 	if tag != "" {
-		path += "&tag=" + tag
+		params.Set("tag", tag)
 	}
-	var pages []DashboardPage
-	if err := c.do(ctx, "GET", path, nil, &pages); err != nil {
+	if favorite {
+		params.Set("favorite", "true")
+	}
+	path := "/v1/dashboard-pages?" + params.Encode()
+	var response struct {
+		Items []DashboardPage `json:"items"`
+	}
+	if err := c.do(ctx, "GET", path, nil, &response); err != nil {
 		return nil, err
 	}
-	return pages, nil
+	return response.Items, nil
 }
 
 // GetDashboard returns a single dashboard page.
@@ -139,15 +144,11 @@ func (c *Client) ImportDashboard(ctx context.Context, export DashboardExport, na
 	// Re-create widgets on the new page.
 	for _, w := range export.Widgets {
 		body := map[string]any{
-			"title":          w.Title,
-			"panel_type":     w.PanelType,
-			"layout_variant": w.LayoutVariant,
-			"spec":           w.Spec,
-			"layout":         w.Layout,
-			"position":       w.Position,
+			"spec":     w.Spec,
+			"position": w.Position,
 		}
 		if err := c.do(ctx, "POST", fmt.Sprintf("/v1/dashboard-pages/%d/dashboards", page.ID), body, nil); err != nil {
-			return page, fmt.Errorf("created page %d but failed to import widget %q: %w", page.ID, w.Title, err)
+			return page, fmt.Errorf("created page %d but failed to import widget %d: %w", page.ID, w.ID, err)
 		}
 	}
 	return page, nil

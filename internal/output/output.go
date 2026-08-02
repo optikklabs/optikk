@@ -99,9 +99,13 @@ func (w *Writer) WriteTable(headers []string, rows [][]string) error {
 	for i, h := range headers {
 		headerLine[i] = "\033[1m" + h + "\033[0m"
 	}
-	fmt.Fprintln(tw, strings.Join(headerLine, "\t"))
+	if _, err := fmt.Fprintln(tw, strings.Join(headerLine, "\t")); err != nil {
+		return err
+	}
 	for _, row := range rows {
-		fmt.Fprintln(tw, strings.Join(row, "\t"))
+		if _, err := fmt.Fprintln(tw, strings.Join(row, "\t")); err != nil {
+			return err
+		}
 	}
 	return tw.Flush()
 }
@@ -124,5 +128,5 @@ func (w *Writer) Msg(format string, args ...any) {
 	if w.Format == FormatJSON || w.Format == FormatYAML {
 		return
 	}
-	fmt.Fprintf(w.Out, format+"\n", args...)
+	_, _ = fmt.Fprintf(w.Out, format+"\n", args...)
 }

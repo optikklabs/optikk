@@ -43,8 +43,8 @@ func newConfigCurrentContextCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), name)
-			return nil
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), name)
+			return err
 		},
 	}
 }
@@ -64,8 +64,8 @@ func newConfigSetCmd() *cobra.Command {
 			if err := apiclient.SetContextValue(name, args[0], args[1]); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "context %q: %s = %s\n", name, args[0], args[1])
-			return nil
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "context %q: %s = %s\n", name, args[0], args[1])
+			return err
 		},
 	}
 	cmd.Flags().StringVar(&context, "context", "", "context to modify (default: the active one)")
@@ -87,8 +87,8 @@ func newConfigUnsetCmd() *cobra.Command {
 			if err := apiclient.UnsetContextValue(name, args[0]); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "context %q: %s cleared\n", name, args[0])
-			return nil
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "context %q: %s cleared\n", name, args[0])
+			return err
 		},
 	}
 	cmd.Flags().StringVar(&context, "context", "", "context to modify (default: the active one)")
@@ -105,8 +105,8 @@ func newConfigDeleteContextCmd() *cobra.Command {
 			if err := apiclient.DeleteContext(args[0]); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "deleted context %q\n", args[0])
-			return nil
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "deleted context %q\n", args[0])
+			return err
 		},
 	}
 }
@@ -148,8 +148,8 @@ func newConfigInitCmd() *cobra.Command {
 			if err := apiclient.SetContext(name, apiURL, 0); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "✓ Context %q saved. Run `optikk login` to authenticate.\n", name)
-			return nil
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Context %q saved. Run `optikk login` to authenticate.\n", name)
+			return err
 		},
 	}
 }
@@ -188,9 +188,9 @@ func newConfigShowCmd(app *App) *cobra.Command {
 				if doc.APIURLError != "" {
 					apiLine = fmt.Sprintf("%s (unusable — %s)", doc.APIURL, doc.APIURLError)
 				}
-				fmt.Fprintf(w, "api_url:       %s\n", apiLine)
-				fmt.Fprintf(w, "tenant_id:     %d\n", doc.TenantID)
-				fmt.Fprintf(w, "authenticated: %t\n", doc.Authenticated)
+				_, _ = fmt.Fprintf(w, "api_url:       %s\n", apiLine)
+				_, _ = fmt.Fprintf(w, "tenant_id:     %d\n", doc.TenantID)
+				_, _ = fmt.Fprintf(w, "authenticated: %t\n", doc.Authenticated)
 			})
 		},
 	}
@@ -209,17 +209,21 @@ func newConfigGetContextsCmd() *cobra.Command {
 			}
 			w := cmd.OutOrStdout()
 			if len(names) == 0 {
-				fmt.Fprintln(w, "no contexts yet; create one with: optikk config set-context <name> --api-url <url>")
-				return nil
+				_, err := fmt.Fprintln(w, "no contexts yet; create one with: optikk config set-context <name> --api-url <url>")
+				return err
 			}
-			fmt.Fprintf(w, "%-2s %-12s %-28s %-8s %s\n", "", "NAME", "API_URL", "TENANT_ID", "AUTH")
+			if _, err := fmt.Fprintf(w, "%-2s %-12s %-28s %-8s %s\n", "", "NAME", "API_URL", "TENANT_ID", "AUTH"); err != nil {
+				return err
+			}
 			for _, name := range names {
 				marker := ""
 				if name == current {
 					marker = "*"
 				}
 				c := contexts[name]
-				fmt.Fprintf(w, "%-2s %-12s %-28s %-8d %t\n", marker, name, c.APIURL, c.TenantID, c.Token != "")
+				if _, err := fmt.Fprintf(w, "%-2s %-12s %-28s %-8d %t\n", marker, name, c.APIURL, c.TenantID, c.Token != ""); err != nil {
+					return err
+				}
 			}
 			return nil
 		},
@@ -237,8 +241,8 @@ func newConfigSetContextCmd() *cobra.Command {
 			if err := apiclient.SetContext(args[0], apiURL, tenantID); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "context %q saved. Switch with: optikk config use-context %s\n", args[0], args[0])
-			return nil
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "context %q saved. Switch with: optikk config use-context %s\n", args[0], args[0])
+			return err
 		},
 	}
 	cmd.Flags().StringVar(&apiURL, "api-url", "", "query API base URL for this context")
@@ -255,8 +259,8 @@ func newConfigUseContextCmd() *cobra.Command {
 			if err := apiclient.UseContext(args[0]); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "switched to context %q\n", args[0])
-			return nil
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "switched to context %q\n", args[0])
+			return err
 		},
 	}
 }

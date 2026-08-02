@@ -16,13 +16,14 @@ func newSaturationCmd(app *App) *cobra.Command {
 	}
 	cmd.AddCommand(
 		newSaturationDBSystemsCmd(app),
-		newSaturationJSONCmd(app, "db-latency", "Show database latency by system", (*queryclient.Client).DBLatencyBySystem),
+		newSaturationFilteredCmd(app, "db-latency", "Show database latency by system", "/v1/saturation/database/latency/by-system"),
 		newSaturationJSONCmd(app, "db-slow-queries", "Show slow-query patterns", (*queryclient.Client).DBSlowQueries),
-		newSaturationJSONCmd(app, "db-ops", "Show database operation volume by system", (*queryclient.Client).DBOpsBySystem),
-		newSaturationJSONCmd(app, "kafka-topology", "Show the Kafka producer/consumer topology", (*queryclient.Client).KafkaTopology),
-		newSaturationJSONCmd(app, "kafka-throughput", "Show per-topic Kafka throughput", (*queryclient.Client).KafkaThroughput),
-		newSaturationJSONCmd(app, "kafka-groups", "Show consumer-group partitions and lag", (*queryclient.Client).KafkaGroups),
+		newSaturationFilteredCmd(app, "db-ops", "Show database operation volume by system", "/v1/saturation/database/ops/by-system"),
+		newKafkaReadCmd(app, "kafka-topology", "Show the Kafka producer/consumer topology", "/v1/saturation/kafka/topology", "services"),
+		newKafkaReadCmd(app, "kafka-throughput", "Show per-topic Kafka throughput", "/v1/saturation/kafka/topics/throughput", "topic"),
+		newKafkaReadCmd(app, "kafka-groups", "Show consumer-group partitions and lag", "/v1/saturation/kafka/groups/partitions", "group"),
 	)
+	cmd.AddCommand(newSaturationNativeCommands(app)...)
 	return cmd
 }
 

@@ -8,7 +8,7 @@ Index of the `optikk` CLI (`github.com/optikklabs/optikk`, Go 1.26, Cobra). The 
 
 ## Agent mode
 
-`--agent` (or `OPTIKK_AGENT=1`) makes every command machine-consumable: JSON documents on stdout (lifecycle commands render typed result structs through `writeResult` in `data_helpers.go`), the stderr error envelope above, and no prompts — non-interactive invocations fail with a usage error naming the missing flags instead of blocking. Agent mode never auto-confirms destructive commands; `--yes` is always required for `dashboards/monitors delete`, `keys revoke`, and `update`.
+`--agent` (or `OPTIKK_AGENT=1`) makes every command machine-consumable: JSON documents on stdout (lifecycle commands render typed result structs through `writeResult` in `data_helpers.go`), the stderr error envelope above, and no prompts — non-interactive invocations fail with a usage error naming the missing flags instead of blocking. Agent mode never auto-confirms destructive commands; `--yes` is always required for deletes, member removal, key revocation, and self-update.
 
 Agent-facing assets: `optikk agent schema` (command tree + exit codes + example playbooks), `optikk agent setup` (writes `.claude/skills/optikk/SKILL.md`, `--agents-md` maintains a marked AGENTS.md block, `--print` dumps the guide), repo-root `AGENTS.md` (generated — `make gen`; a test fails if stale) and `llms.txt` (served via optikk.in redirect, like install.sh). Single source: `internal/agentdocs`.
 
@@ -20,15 +20,15 @@ Agent-facing assets: `optikk agent schema` (command tree + exit codes + example 
 - `root.go` — `NewRootCmd`, persistent flags, `App.load` (config+env+flags → `App.Cfg`). Resolves the API base **once** per invocation; commands read it via `App.API()`, which returns the reason it is unusable rather than failing in `load` (so `config` can repair a bad context).
 - `config.go` — context management (`optikk config init/show/get-contexts/current-context/set-context/use-context/set/unset/delete-context`).
 
-**Account / onboarding** — `signup.go` (also owns the shared non-interactive guard: `allowPrompt`/`stdinIsTerminal`/`signupInput.missingFlags`), `login.go` (device flow; agent mode emits NDJSON approval handoff instead of opening a browser), `auth.go` (password login / status / logout), `onboard.go` (full signup flags incl. `--accept-terms`; no server call to re-read a key — cached sessions are pointed at `keys rotate`), `keys.go`, `users.go` (`add` = invite when `--password` omitted, `list`), `verify.go` (ingestion-summary "is data flowing" check; exit 1 + hint when the window is empty).
+**Account / onboarding** — `signup.go` (also owns the shared non-interactive guard: `allowPrompt`/`stdinIsTerminal`/`signupInput.missingFlags`), `login.go` (device flow; agent mode emits NDJSON approval handoff instead of opening a browser), `auth.go` + `auth_native.go` (login/session, email verification, password lifecycle, device approval), `onboard.go`, `keys.go` (rotation/revocation/OTLP endpoints), `users.go` (invite/list/role/remove), and `verify.go`.
 
 > `login`'s device flow spans two hosts: the API serves `/auth/device/code|token|approve` as POST JSON, but the **approval page is a web app route** (`AppURL/device?user_code=`) — see `deviceVerifyURL`. Anything a browser opens comes from `endpoint.AppURL`; only API calls use the resolved API base.
 
 **Self-service / status** — `update.go` (verified self-update), `status.go` (API reachability + session + update check), `whoami.go` (session identity; `printSession` is shared with `auth status`), `open.go` (web app), `links.go` (docs/support/feedback, declared as data).
 
-**Data (read query API, TTY-aware)** — `traces.go`, `logs.go` (incl. `logs trace <id>`), `errors.go` (error groups: list/get/traces/timeseries/latest), `metrics.go`, `services.go`, `infra.go`, `llm.go`, `saturation.go`, `dashboards.go`, `monitors.go`, `schema.go` (`agent schema` v1.1) + `agent_setup.go` (`agent setup`), plus `data_helpers.go` (client/output/range resolution, `writeResult`, `writeNDJSON`).
+**Native web-parity API surface** — the core files (`traces.go`, `logs.go`, `errors.go`, `metrics.go`, `services.go`, `infra.go`, `llm.go`, `saturation.go`, `dashboards.go`, `monitors.go`) own established commands. Their `*_native.go` companions add the complete web API surface without turning the root files into monoliths. `deployments.go`, `notifications.go`, `dashboard_widgets.go`, `suggestions.go`, and `json_helpers.go` cover cross-cutting or new domains. Complex write/query payloads use validated single-document JSON input; URL parameters go through `url.Values`; all output still goes through the shared agent-aware writer.
 
-**Tests** — `signup_test.go`.
+**Tests** — command behavior tests plus `web_parity_test.go`, which asserts parity command registration and `--yes` safeguards.
 
 ## `internal/` — packages (single responsibility)
 

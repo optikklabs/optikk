@@ -2,7 +2,7 @@ package queryclient
 
 import (
 	"context"
-	"fmt"
+	"net/url"
 )
 
 // MetricNameEntry mirrors query/internal/modules/metrics/explorer.FEMetricNameEntry.
@@ -73,11 +73,12 @@ type TagsResponse struct {
 
 // ListMetricNames lists available metric names.
 func (c *Client) ListMetricNames(ctx context.Context, startMs, endMs int64, search string) (*MetricNamesResponse, error) {
-	path := fmt.Sprintf("/v1/metrics/names?startTime=%d&endTime=%d", startMs, endMs)
+	params := rangeParams(startMs, endMs)
 	if search != "" {
-		path += "&search=" + search
+		params.Set("search", search)
 	}
 	var resp MetricNamesResponse
+	path := "/v1/metrics/names?" + params.Encode()
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}
@@ -94,8 +95,12 @@ func (c *Client) QueryMetrics(ctx context.Context, req MetricsQueryRequest) (*Me
 }
 
 // ListTags lists tags for a metric.
-func (c *Client) ListTags(ctx context.Context, metricName string, startMs, endMs int64) (*TagsResponse, error) {
-	path := fmt.Sprintf("/v1/metrics/%s/tags?startTime=%d&endTime=%d", metricName, startMs, endMs)
+func (c *Client) ListTags(ctx context.Context, metricName string, startMs, endMs int64, tagKey string) (*TagsResponse, error) {
+	params := rangeParams(startMs, endMs)
+	if tagKey != "" {
+		params.Set("tagKey", tagKey)
+	}
+	path := "/v1/metrics/" + url.PathEscape(metricName) + "/tags?" + params.Encode()
 	var resp TagsResponse
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err

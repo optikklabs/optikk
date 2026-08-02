@@ -36,14 +36,14 @@ func newSignupCmd(app *App) *cobra.Command {
 			doc := newSignupDoc(res, apiBase)
 			return writeResult(cmd, app, doc, func(w io.Writer) {
 				if doc.Status == signupStatusPending {
-					fmt.Fprintf(w, "✓ %s\n", doc.Message)
-					fmt.Fprintf(w, "\nOnce verified, run `optikk login` to authenticate this device.\n")
+					_, _ = fmt.Fprintf(w, "✓ %s\n", doc.Message)
+					_, _ = fmt.Fprintf(w, "\nOnce verified, run `optikk login` to authenticate this device.\n")
 					return
 				}
-				fmt.Fprintf(w, "✓ Account created\n")
-				fmt.Fprintf(w, "  Tenant:    %s (id %d)\n", doc.Tenant.Name, doc.Tenant.ID)
-				fmt.Fprintf(w, "  API key: %s\n", doc.APIKey)
-				fmt.Fprintf(w, "  Token cached at ~/.optikk/config.json\n\n")
+				_, _ = fmt.Fprintf(w, "✓ Account created\n")
+				_, _ = fmt.Fprintf(w, "  Tenant:    %s (id %d)\n", doc.Tenant.Name, doc.Tenant.ID)
+				_, _ = fmt.Fprintf(w, "  API key: %s\n", doc.APIKey)
+				_, _ = fmt.Fprintf(w, "  Token cached at ~/.optikk/config.json\n\n")
 				printOTLPSnippet(w, doc.OTLP)
 			})
 		},
@@ -114,9 +114,9 @@ func newOTLPInfo(apiBase, apiKey string) *otlpInfo {
 
 // printOTLPSnippet renders the copy-pasteable SDK env pair for humans.
 func printOTLPSnippet(w io.Writer, o *otlpInfo) {
-	fmt.Fprintf(w, "Point your OpenTelemetry SDK at Optikk:\n")
-	fmt.Fprintf(w, "  OTEL_EXPORTER_OTLP_ENDPOINT=%s\n", o.Endpoint)
-	fmt.Fprintf(w, "  OTEL_EXPORTER_OTLP_HEADERS=%s\n", o.Headers)
+	_, _ = fmt.Fprintf(w, "Point your OpenTelemetry SDK at Optikk:\n")
+	_, _ = fmt.Fprintf(w, "  OTEL_EXPORTER_OTLP_ENDPOINT=%s\n", o.Endpoint)
+	_, _ = fmt.Fprintf(w, "  OTEL_EXPORTER_OTLP_HEADERS=%s\n", o.Headers)
 }
 
 // signupInput carries signup fields; empty account fields are prompted when
@@ -216,9 +216,15 @@ func confirmTerms(cmd *cobra.Command, in *bufio.Reader, si *signupInput) error {
 		return nil
 	}
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "By continuing you agree to the Terms of Service (https://optikk.in/terms)\n")
-	fmt.Fprintf(out, "and Privacy Policy (https://optikk.in/privacy).\n")
-	fmt.Fprint(out, "Accept? [y/N]: ")
+	if _, err := fmt.Fprintf(out, "By continuing you agree to the Terms of Service (https://optikk.in/terms)\n"); err != nil {
+		return fmt.Errorf("write terms prompt: %w", err)
+	}
+	if _, err := fmt.Fprintf(out, "and Privacy Policy (https://optikk.in/privacy).\n"); err != nil {
+		return fmt.Errorf("write terms prompt: %w", err)
+	}
+	if _, err := fmt.Fprint(out, "Accept? [y/N]: "); err != nil {
+		return fmt.Errorf("write confirmation prompt: %w", err)
+	}
 	line, err := in.ReadString('\n')
 	if err != nil {
 		return fmt.Errorf("read confirmation: %w", err)
@@ -261,7 +267,9 @@ func promptIfEmpty(cmd *cobra.Command, in *bufio.Reader, label, value string) (s
 	if value != "" {
 		return value, nil
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "%s: ", label)
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: ", label); err != nil {
+		return "", fmt.Errorf("write %s prompt: %w", strings.ToLower(label), err)
+	}
 	line, err := in.ReadString('\n')
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", strings.ToLower(label), err)
@@ -271,12 +279,17 @@ func promptIfEmpty(cmd *cobra.Command, in *bufio.Reader, label, value string) (s
 
 // promptPassword reads without echo on a TTY, falling back to line input.
 func promptPassword(cmd *cobra.Command, in *bufio.Reader) (string, error) {
-	fmt.Fprint(cmd.OutOrStdout(), "Password (min 8 chars): ")
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), "Password (min 8 chars): "); err != nil {
+		return "", fmt.Errorf("write password prompt: %w", err)
+	}
 	if f, ok := cmd.InOrStdin().(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		b, err := term.ReadPassword(int(f.Fd()))
-		fmt.Fprintln(cmd.OutOrStdout())
+		_, writeErr := fmt.Fprintln(cmd.OutOrStdout())
 		if err != nil {
 			return "", fmt.Errorf("read password: %w", err)
+		}
+		if writeErr != nil {
+			return "", fmt.Errorf("write password prompt: %w", writeErr)
 		}
 		return string(b), nil
 	}

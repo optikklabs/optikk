@@ -19,8 +19,8 @@ func newVersionCmd(_ *App) *cobra.Command {
 		Aliases: []string{"v"},
 		Short:   "Print build version information",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			fmt.Fprintf(cmd.OutOrStdout(), "optikk %s\ncommit %s\nbuilt  %s\n", version, commit, date)
-			return nil
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "optikk %s\ncommit %s\nbuilt  %s\n", version, commit, date)
+			return err
 		},
 	}
 }

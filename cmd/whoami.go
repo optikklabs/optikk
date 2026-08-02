@@ -111,25 +111,25 @@ func (s session) doc() sessionDoc {
 func printSession(w io.Writer, app *App, indent string) {
 	s := currentSession(app)
 	if !s.Authenticated {
-		fmt.Fprintf(w, "%s✗ Not authenticated\n", indent)
-		fmt.Fprintf(w, "%s  Run: optikk login\n", indent)
+		_, _ = fmt.Fprintf(w, "%s✗ Not authenticated\n", indent)
+		_, _ = fmt.Fprintf(w, "%s  Run: optikk login\n", indent)
 		return
 	}
 
-	fmt.Fprintf(w, "%s✓ Authenticated\n", indent)
-	fmt.Fprintf(w, "%s  Source: %s\n", indent, s.Source)
-	fmt.Fprintf(w, "%s  API:    %s\n", indent, s.APIBase)
+	_, _ = fmt.Fprintf(w, "%s✓ Authenticated\n", indent)
+	_, _ = fmt.Fprintf(w, "%s  Source: %s\n", indent, s.Source)
+	_, _ = fmt.Fprintf(w, "%s  API:    %s\n", indent, s.APIBase)
 	if s.Email != "" {
-		fmt.Fprintf(w, "%s  Email:  %s\n", indent, s.Email)
+		_, _ = fmt.Fprintf(w, "%s  Email:  %s\n", indent, s.Email)
 	}
 	if s.TenantID > 0 {
-		fmt.Fprintf(w, "%s  Tenant: %d\n", indent, s.TenantID)
+		_, _ = fmt.Fprintf(w, "%s  Tenant: %d\n", indent, s.TenantID)
 	}
 	if !s.Expiry.IsZero() {
 		suffix := ""
 		if s.Expired() {
 			suffix = " (EXPIRED — run: optikk login)"
 		}
-		fmt.Fprintf(w, "%s  Expiry: %s%s\n", indent, s.Expiry.Format(time.RFC3339), suffix)
+		_, _ = fmt.Fprintf(w, "%s  Expiry: %s%s\n", indent, s.Expiry.Format(time.RFC3339), suffix)
 	}
 }

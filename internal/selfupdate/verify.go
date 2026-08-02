@@ -25,8 +25,7 @@ func verifyChecksum(archive []byte, checksums []byte, name string) error {
 	sum := sha256.Sum256(archive)
 	got := hex.EncodeToString(sum[:])
 	if got != want {
-		return fmt.Errorf("%w: %s has checksum %s, but the release manifest says %s.\n"+
-			"  The download is corrupt — it has not been installed.",
+		return fmt.Errorf("%w: %s has checksum %s, but the release manifest says %s; the download is corrupt and was not installed",
 			ErrVerification, name, got, want)
 	}
 	return nil

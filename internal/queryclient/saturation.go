@@ -9,12 +9,12 @@ import (
 type DatastoreSystem struct {
 	System            string  `json:"system"`
 	Category          string  `json:"category"`
-	QueryCount        int64   `json:"query_count"`
-	AvgLatencyMs      float64 `json:"avg_latency_ms"`
-	P95LatencyMs      float64 `json:"p95_latency_ms"`
-	ErrorRate         float64 `json:"error_rate"`
-	ActiveConnections int64   `json:"active_connections"`
-	LastSeen          string  `json:"last_seen"`
+	QueryCount        int64   `json:"queryCount"`
+	AvgLatencyMs      float64 `json:"avgLatencyMs"`
+	P95LatencyMs      float64 `json:"p95LatencyMs"`
+	ErrorRate         float64 `json:"errorRate"`
+	ActiveConnections int64   `json:"activeConnections"`
+	LastSeen          string  `json:"lastSeen"`
 }
 
 // ListDatastoreSystems returns per-system database saturation summaries.
@@ -44,7 +44,12 @@ func (c *Client) DBLatencyBySystem(ctx context.Context, startMs, endMs int64) (a
 
 // DBSlowQueries returns slow-query patterns (JSON).
 func (c *Client) DBSlowQueries(ctx context.Context, startMs, endMs int64) (any, error) {
-	return c.saturationGet(ctx, "database/slow-queries/patterns", startMs, endMs)
+	body := map[string]any{"startTime": startMs, "endTime": endMs, "limit": 100}
+	var resp any
+	if err := c.do(ctx, "POST", "/v1/database/queries/query", body, &resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 // DBOpsBySystem returns database operation volume per system (JSON).

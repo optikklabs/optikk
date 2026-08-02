@@ -44,14 +44,14 @@ func newOnboardCmd(app *App) *cobra.Command {
 
 			return writeResult(cmd, app, doc, func(w io.Writer) {
 				if doc.Account == "cached_session" {
-					fmt.Fprintln(w, "Using your cached session (run `optikk auth login` to switch accounts).")
-					fmt.Fprintln(w, "Your API key was shown at signup and cannot be re-read; to issue a fresh")
-					fmt.Fprintln(w, "one (invalidating the old), run: optikk keys rotate")
+					_, _ = fmt.Fprintln(w, "Using your cached session (run `optikk auth login` to switch accounts).")
+					_, _ = fmt.Fprintln(w, "Your API key was shown at signup and cannot be re-read; to issue a fresh")
+					_, _ = fmt.Fprintln(w, "one (invalidating the old), run: optikk keys rotate")
 					return
 				}
-				fmt.Fprintf(w, "✓ Account created — tenant %s (id %d)\n", doc.Tenant.Name, doc.Tenant.ID)
+				_, _ = fmt.Fprintf(w, "✓ Account created — tenant %s (id %d)\n", doc.Tenant.Name, doc.Tenant.ID)
 				printOTLPSnippet(w, doc.OTLP)
-				fmt.Fprintln(w, "\nThen confirm data is flowing with: optikk verify --from 15m")
+				_, _ = fmt.Fprintln(w, "\nThen confirm data is flowing with: optikk verify --from 15m")
 			})
 		},
 	}

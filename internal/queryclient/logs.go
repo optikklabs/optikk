@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"time"
 
 	"github.com/optikklabs/optikk/internal/dsl"
 )
@@ -22,7 +21,7 @@ type LogsQueryRequest struct {
 // Log is a single log search result.
 type Log struct {
 	ID           string            `json:"id"`
-	Timestamp    time.Time         `json:"timestamp"`
+	Timestamp    string            `json:"timestamp"`
 	ServiceName  string            `json:"serviceName"`
 	SeverityText string            `json:"severityText"`
 	Body         string            `json:"body"`

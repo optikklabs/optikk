@@ -60,4 +60,3 @@ func validate(raw string) (string, error) {
 	}
 	return strings.TrimRight(u.String(), "/"), nil
 }
-

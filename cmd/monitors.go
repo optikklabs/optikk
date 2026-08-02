@@ -30,12 +30,14 @@ func newMonitorsCmd(app *App) *cobra.Command {
 		newMonitorsAckCmd(app),
 		newMonitorsTestCmd(app),
 	)
+	cmd.AddCommand(newMonitorNativeCommands(app)...)
 	return cmd
 }
 
 func newMonitorsListCmd(app *App) *cobra.Command {
 	var status, monType, priority, search string
 	var limit, offset int
+	var muted bool
 
 	cmd := &cobra.Command{
 		Use:     "list",
@@ -48,7 +50,11 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 			}
 			out := resolveOutput(cmd, app)
 
-			monitors, err := client.ListMonitors(cmd.Context(), status, monType, priority, search, limit, offset)
+			var mutedFilter *bool
+			if cmd.Flags().Changed("muted") {
+				mutedFilter = &muted
+			}
+			monitors, err := client.ListMonitors(cmd.Context(), status, monType, priority, search, mutedFilter, limit, offset)
 			if err != nil {
 				return err
 			}
@@ -61,7 +67,7 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 			return out.WriteItems(headers, items, func(v any) []string {
 				m := v.(queryclient.Monitor)
 				muted := "no"
-				if m.Muted {
+				if m.MutedUntil != nil && m.MutedUntil.After(time.Now()) {
 					muted = "yes"
 				}
 				return []string{
@@ -82,6 +88,7 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVarP(&search, "search", "q", "", "search monitors by name")
 	cmd.Flags().IntVar(&limit, "limit", 50, "max results")
 	cmd.Flags().IntVar(&offset, "offset", 0, "pagination offset")
+	cmd.Flags().BoolVar(&muted, "muted", false, "filter by muted state")
 	return cmd
 }
 
@@ -96,7 +103,10 @@ func newMonitorsGetCmd(app *App) *cobra.Command {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			mon, err := client.GetMonitor(cmd.Context(), id)
 			if err != nil {
 				return err
@@ -154,7 +164,10 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			mon, err := client.UpdateMonitor(cmd.Context(), id, json.RawMessage(data))
 			if err != nil {
 				return err
@@ -177,7 +190,10 @@ func newMonitorsDeleteCmd(app *App) *cobra.Command {
 		Short: "Delete a monitor",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			if !yes {
 				return clierr.New(clierr.Usage,
 					fmt.Sprintf("refusing to delete monitor %d without confirmation", id),
@@ -225,7 +241,10 @@ func newMonitorsMuteCmd(app *App) *cobra.Command {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			if err := client.MuteMonitor(cmd.Context(), id, durationSec); err != nil {
 				return err
 			}
@@ -249,7 +268,10 @@ func newMonitorsUnmuteCmd(app *App) *cobra.Command {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			if err := client.UnmuteMonitor(cmd.Context(), id); err != nil {
 				return err
 			}
@@ -270,7 +292,10 @@ func newMonitorsAckCmd(app *App) *cobra.Command {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			if err := client.AckMonitor(cmd.Context(), id); err != nil {
 				return err
 			}
@@ -291,7 +316,10 @@ func newMonitorsTestCmd(app *App) *cobra.Command {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			result, err := client.TestMonitor(cmd.Context(), id)
 			if err != nil {
 				return err

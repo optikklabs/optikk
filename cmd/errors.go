@@ -25,6 +25,7 @@ func newErrorsCmd(app *App) *cobra.Command {
 		newErrorsTimeseriesCmd(app),
 		newErrorsLatestCmd(app),
 	)
+	cmd.AddCommand(newErrorsNativeCommands(app)...)
 	return cmd
 }
 

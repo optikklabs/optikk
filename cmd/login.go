@@ -44,10 +44,10 @@ func newLoginCmd(app *App) *cobra.Command {
 					"expires_in":       code.ExpiresIn,
 				})
 			} else {
-				fmt.Fprintf(w, "First, open this page in your browser:\n\n    %s\n\n", verifyURL)
-				fmt.Fprintf(w, "and confirm this code:\n\n    %s\n\n", code.UserCode)
+				_, _ = fmt.Fprintf(w, "First, open this page in your browser:\n\n    %s\n\n", verifyURL)
+				_, _ = fmt.Fprintf(w, "and confirm this code:\n\n    %s\n\n", code.UserCode)
 				browser.Open(verifyURL)
-				fmt.Fprintln(w, "Waiting for approval…")
+				_, _ = fmt.Fprintln(w, "Waiting for approval…")
 			}
 
 			token, err := pollDeviceToken(cmd.Context(), client, code)
@@ -61,7 +61,7 @@ func newLoginCmd(app *App) *cobra.Command {
 				writeNDJSON(w, map[string]any{"status": "authenticated", "token_path": tokenPath})
 				return nil
 			}
-			fmt.Fprintf(w, "\n✓ Signed in. Token cached at %s\n", tokenPath)
+			_, _ = fmt.Fprintf(w, "\n✓ Signed in. Token cached at %s\n", tokenPath)
 			return nil
 		},
 	}

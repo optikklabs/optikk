@@ -27,6 +27,7 @@ func newDashboardsCmd(app *App) *cobra.Command {
 		newDashboardsExportCmd(app),
 		newDashboardsImportCmd(app),
 		newDashboardsURLCmd(app),
+		newDashboardWidgetsCmd(app),
 	)
 	return cmd
 }
@@ -34,6 +35,7 @@ func newDashboardsCmd(app *App) *cobra.Command {
 func newDashboardsListCmd(app *App) *cobra.Command {
 	var search, tag string
 	var limit, offset int
+	var favorite bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -45,7 +47,7 @@ func newDashboardsListCmd(app *App) *cobra.Command {
 			}
 			out := resolveOutput(cmd, app)
 
-			pages, err := client.ListDashboards(cmd.Context(), search, tag, limit, offset)
+			pages, err := client.ListDashboards(cmd.Context(), search, tag, favorite, limit, offset)
 			if err != nil {
 				return err
 			}
@@ -69,6 +71,7 @@ func newDashboardsListCmd(app *App) *cobra.Command {
 
 	cmd.Flags().StringVar(&search, "search", "", "filter by name")
 	cmd.Flags().StringVar(&tag, "tag", "", "filter by tag")
+	cmd.Flags().BoolVar(&favorite, "favorite", false, "show favorite pages only")
 	cmd.Flags().IntVar(&limit, "limit", 50, "max results")
 	cmd.Flags().IntVar(&offset, "offset", 0, "pagination offset")
 	return cmd
@@ -85,7 +88,10 @@ func newDashboardsGetCmd(app *App) *cobra.Command {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			page, err := client.GetDashboard(cmd.Context(), id)
 			if err != nil {
 				return err
@@ -98,6 +104,7 @@ func newDashboardsGetCmd(app *App) *cobra.Command {
 func newDashboardsCreateCmd(app *App) *cobra.Command {
 	var name, description, icon, iconColor string
 	var tags []string
+	var favorite bool
 
 	cmd := &cobra.Command{
 		Use:     "create",
@@ -115,6 +122,7 @@ func newDashboardsCreateCmd(app *App) *cobra.Command {
 				Icon:        icon,
 				IconColor:   iconColor,
 				Tags:        tags,
+				IsFavorite:  favorite,
 			})
 			if err != nil {
 				return err
@@ -129,13 +137,15 @@ func newDashboardsCreateCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&icon, "icon", "", "dashboard icon")
 	cmd.Flags().StringVar(&iconColor, "icon-color", "", "dashboard icon color")
 	cmd.Flags().StringSliceVar(&tags, "tags", nil, "dashboard tags")
+	cmd.Flags().BoolVar(&favorite, "favorite", false, "mark as favorite")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
 }
 
 func newDashboardsUpdateCmd(app *App) *cobra.Command {
-	var name, description string
+	var name, description, icon, iconColor string
 	var tags []string
+	var favorite bool
 
 	cmd := &cobra.Command{
 		Use:   "update <id>",
@@ -147,11 +157,17 @@ func newDashboardsUpdateCmd(app *App) *cobra.Command {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			page, err := client.UpdateDashboard(cmd.Context(), id, queryclient.CreatePageRequest{
 				Name:        name,
 				Description: description,
+				Icon:        icon,
+				IconColor:   iconColor,
 				Tags:        tags,
+				IsFavorite:  favorite,
 			})
 			if err != nil {
 				return err
@@ -163,7 +179,10 @@ func newDashboardsUpdateCmd(app *App) *cobra.Command {
 
 	cmd.Flags().StringVar(&name, "name", "", "new name")
 	cmd.Flags().StringVar(&description, "description", "", "new description")
+	cmd.Flags().StringVar(&icon, "icon", "", "new icon")
+	cmd.Flags().StringVar(&iconColor, "icon-color", "", "new icon color")
 	cmd.Flags().StringSliceVar(&tags, "tags", nil, "new tags")
+	cmd.Flags().BoolVar(&favorite, "favorite", false, "mark as favorite")
 	return cmd
 }
 
@@ -175,7 +194,10 @@ func newDashboardsDeleteCmd(app *App) *cobra.Command {
 		Short: "Delete a dashboard page",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			if !yes {
 				return clierr.New(clierr.Usage,
 					fmt.Sprintf("refusing to delete dashboard %d without confirmation", id),
@@ -211,7 +233,10 @@ func newDashboardsExportCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id := mustParseInt64(args[0])
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
 			export, err := client.ExportDashboard(cmd.Context(), id)
 			if err != nil {
 				return err
@@ -224,8 +249,8 @@ func newDashboardsExportCmd(app *App) *cobra.Command {
 				if err := os.WriteFile(outputFile, data, 0o644); err != nil {
 					return err
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "✓ Exported dashboard %d to %s\n", id, outputFile)
-				return nil
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Exported dashboard %d to %s\n", id, outputFile)
+				return err
 			}
 			_, err = cmd.OutOrStdout().Write(append(data, '\n'))
 			return err
@@ -287,17 +312,11 @@ func newDashboardsURLCmd(app *App) *cobra.Command {
 			if from != "" {
 				url += "?from=" + from
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), url)
-			return nil
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), url)
+			return err
 		},
 	}
 
 	cmd.Flags().StringVar(&from, "from", "", "time range to embed in URL")
 	return cmd
-}
-
-func mustParseInt64(s string) int64 {
-	var n int64
-	fmt.Sscanf(s, "%d", &n)
-	return n
 }

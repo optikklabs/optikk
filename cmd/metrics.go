@@ -19,6 +19,7 @@ func newMetricsCmd(app *App) *cobra.Command {
 		newMetricsListCmd(app),
 		newMetricsQueryCmd(app),
 		newMetricsTagsCmd(app),
+		newMetricsQueryFileCmd(app),
 	)
 	return cmd
 }
@@ -118,7 +119,7 @@ func newMetricsQueryCmd(app *App) *cobra.Command {
 }
 
 func newMetricsTagsCmd(app *App) *cobra.Command {
-	var from, to string
+	var from, to, tagKey string
 
 	cmd := &cobra.Command{
 		Use:     "tags <metricName>",
@@ -137,7 +138,7 @@ func newMetricsTagsCmd(app *App) *cobra.Command {
 				return err
 			}
 
-			resp, err := client.ListTags(cmd.Context(), args[0], startMs, endMs)
+			resp, err := client.ListTags(cmd.Context(), args[0], startMs, endMs, tagKey)
 			if err != nil {
 				return err
 			}
@@ -160,5 +161,22 @@ func newMetricsTagsCmd(app *App) *cobra.Command {
 
 	cmd.Flags().StringVar(&from, "from", "1h", "start time")
 	cmd.Flags().StringVar(&to, "to", "now", "end time")
+	cmd.Flags().StringVar(&tagKey, "tag-key", "", "return values for one tag key")
+	return cmd
+}
+
+func newMetricsQueryFileCmd(app *App) *cobra.Command {
+	var file string
+	cmd := &cobra.Command{Use: "query-file", Short: "Execute a multi-query metrics request from JSON", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		body, err := readJSONInput(cmd, file)
+		if err != nil {
+			return err
+		}
+		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
+			return client.PostJSON(cmd.Context(), "/v1/metrics/explorer/query", body)
+		})
+	}}
+	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON query file, or - for stdin (required)")
+	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }

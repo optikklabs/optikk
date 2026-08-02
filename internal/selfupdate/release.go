@@ -101,7 +101,7 @@ func (u *Updater) fetchRelease(ctx context.Context, url string) (Release, error)
 	if err != nil {
 		return Release{}, fmt.Errorf("contacting github: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound {
 		return Release{}, fmt.Errorf("no such release (see https://github.com/%s/releases)", repo)

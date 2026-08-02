@@ -3,17 +3,19 @@ package queryclient
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strconv"
 )
 
 // ServiceNode mirrors query/internal/modules/services/topology.ServiceNode.
 type ServiceNode struct {
 	Name         string  `json:"name"`
-	RequestCount int64   `json:"request_count"`
-	ErrorCount   int64   `json:"error_count"`
-	ErrorRate    float64 `json:"error_rate"`
-	P50LatencyMs float64 `json:"p50_latency_ms"`
-	P95LatencyMs float64 `json:"p95_latency_ms"`
-	P99LatencyMs float64 `json:"p99_latency_ms"`
+	RequestCount int64   `json:"requestCount"`
+	ErrorCount   int64   `json:"errorCount"`
+	ErrorRate    float64 `json:"errorRate"`
+	P50LatencyMs float64 `json:"p50LatencyMs"`
+	P95LatencyMs float64 `json:"p95LatencyMs"`
+	P99LatencyMs float64 `json:"p99LatencyMs"`
 	Health       string  `json:"health"`
 }
 
@@ -21,11 +23,11 @@ type ServiceNode struct {
 type ServiceEdge struct {
 	Source       string  `json:"source"`
 	Target       string  `json:"target"`
-	CallCount    int64   `json:"call_count"`
-	ErrorCount   int64   `json:"error_count"`
-	ErrorRate    float64 `json:"error_rate"`
-	P50LatencyMs float64 `json:"p50_latency_ms"`
-	P95LatencyMs float64 `json:"p95_latency_ms"`
+	CallCount    int64   `json:"callCount"`
+	ErrorCount   int64   `json:"errorCount"`
+	ErrorRate    float64 `json:"errorRate"`
+	P50LatencyMs float64 `json:"p50LatencyMs"`
+	P95LatencyMs float64 `json:"p95LatencyMs"`
 }
 
 // TopologyResponse wraps the service dependency graph.
@@ -36,20 +38,21 @@ type TopologyResponse struct {
 
 // ServiceREDMetric mirrors query/internal/modules/services/redfleet.ServiceREDMetric.
 type ServiceREDMetric struct {
-	ServiceName  string  `json:"service_name"`
-	RequestCount int64   `json:"request_count"`
-	ErrorCount   int64   `json:"error_count"`
-	AvgLatency   float64 `json:"avg_latency"`
-	P95Latency   float64 `json:"p95_latency"`
-	P99Latency   float64 `json:"p99_latency"`
+	ServiceName  string  `json:"serviceName"`
+	RequestCount int64   `json:"requestCount"`
+	ErrorCount   int64   `json:"errorCount"`
+	AvgLatency   float64 `json:"avgLatency"`
+	P95Latency   float64 `json:"p95Latency"`
+	P99Latency   float64 `json:"p99Latency"`
 }
 
 // GetTopology returns the service dependency graph for the range.
 func (c *Client) GetTopology(ctx context.Context, startMs, endMs int64, service string) (*TopologyResponse, error) {
-	path := fmt.Sprintf("/v1/services/topology?startTime=%d&endTime=%d", startMs, endMs)
+	params := rangeParams(startMs, endMs)
 	if service != "" {
-		path += "&service=" + service
+		params.Set("service", service)
 	}
+	path := "/v1/services/topology?" + params.Encode()
 	var resp TopologyResponse
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
@@ -59,33 +62,35 @@ func (c *Client) GetTopology(ctx context.Context, startMs, endMs int64, service 
 
 // ListFleetServices returns one RED row per service across the fleet.
 func (c *Client) ListFleetServices(ctx context.Context, startMs, endMs int64) ([]ServiceREDMetric, error) {
-	path := fmt.Sprintf("/v1/spans/red/services?startTime=%d&endTime=%d", startMs, endMs)
-	var resp []ServiceREDMetric
+	path := fmt.Sprintf("/v1/spans/red/fleet-overview?startTime=%d&endTime=%d", startMs, endMs)
+	var resp struct {
+		Services []ServiceREDMetric `json:"services"`
+	}
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}
-	return resp, nil
+	return resp.Services, nil
 }
 
 // ServiceSummary returns the RED summary for one service (analytical JSON).
 func (c *Client) ServiceSummary(ctx context.Context, startMs, endMs int64, service string) (any, error) {
-	path := fmt.Sprintf("/v1/spans/red/summary?startTime=%d&endTime=%d&service=%s", startMs, endMs, service)
-	var resp any
-	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
-		return nil, err
-	}
-	return resp, nil
+	params := rangeParams(startMs, endMs)
+	params.Set("serviceName", service)
+	return c.GetJSON(ctx, "/v1/spans/red/summary", params)
 }
 
 // TopEndpoints returns the top endpoints for a service (analytical JSON).
 func (c *Client) TopEndpoints(ctx context.Context, startMs, endMs int64, service string) (any, error) {
-	path := fmt.Sprintf("/v1/spans/red/top-endpoints?startTime=%d&endTime=%d", startMs, endMs)
+	params := rangeParams(startMs, endMs)
 	if service != "" {
-		path += "&serviceName=" + service
+		params.Set("serviceName", service)
 	}
-	var resp any
-	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
-		return nil, err
+	return c.GetJSON(ctx, "/v1/spans/red/top-endpoints", params)
+}
+
+func rangeParams(startMs, endMs int64) url.Values {
+	return url.Values{
+		"startTime": {strconv.FormatInt(startMs, 10)},
+		"endTime":   {strconv.FormatInt(endMs, 10)},
 	}
-	return resp, nil
 }

@@ -25,7 +25,7 @@ func Ping(ctx context.Context, apiBase string) error {
 	if err != nil {
 		return clierr.Unreachable(apiBase, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s returned %s", url, resp.Status)
 	}

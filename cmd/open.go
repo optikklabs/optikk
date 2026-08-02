@@ -48,7 +48,9 @@ func newOpenCmd(_ *App) *cobra.Command {
 
 			url := strings.TrimSuffix(endpoint.AppURL+path, "/")
 			// Print before opening: on a headless machine the link is the output.
-			fmt.Fprintln(cmd.OutOrStdout(), url)
+			if _, err := fmt.Fprintln(cmd.OutOrStdout(), url); err != nil {
+				return err
+			}
 			browser.Open(url)
 			return nil
 		},

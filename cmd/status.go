@@ -27,11 +27,11 @@ func newStatusCmd(app *App) *cobra.Command {
 				Version: checkVersion(cmd),
 			}
 			return writeResult(cmd, app, doc, func(w io.Writer) {
-				fmt.Fprintf(w, "API\n")
+				_, _ = fmt.Fprintf(w, "API\n")
 				printAPIStatus(w, doc.API)
-				fmt.Fprintf(w, "\nSession\n")
+				_, _ = fmt.Fprintf(w, "\nSession\n")
 				printSession(w, app, "  ")
-				fmt.Fprintf(w, "\nVersion\n")
+				_, _ = fmt.Fprintf(w, "\nVersion\n")
 				printVersionStatus(w, doc.Version)
 			})
 		},
@@ -82,14 +82,14 @@ func checkAPI(cmd *cobra.Command, app *App) apiStatus {
 func printAPIStatus(out io.Writer, st apiStatus) {
 	switch {
 	case st.URL == "":
-		fmt.Fprintf(out, "  ✗ no usable API configured\n    %s\n", st.Error)
+		_, _ = fmt.Fprintf(out, "  ✗ no usable API configured\n    %s\n", st.Error)
 	case !st.Reachable:
-		fmt.Fprintf(out, "  ✗ %s unreachable\n    %s\n", st.URL, st.Error)
+		_, _ = fmt.Fprintf(out, "  ✗ %s unreachable\n    %s\n", st.URL, st.Error)
 		if st.Hint != "" {
-			fmt.Fprintf(out, "    %s\n", st.Hint)
+			_, _ = fmt.Fprintf(out, "    %s\n", st.Hint)
 		}
 	default:
-		fmt.Fprintf(out, "  ✓ %s (%dms)\n", st.URL, st.LatencyMs)
+		_, _ = fmt.Fprintf(out, "  ✓ %s (%dms)\n", st.URL, st.LatencyMs)
 	}
 }
 
@@ -113,15 +113,15 @@ func checkVersion(cmd *cobra.Command) versionStatus {
 }
 
 func printVersionStatus(out io.Writer, st versionStatus) {
-	fmt.Fprintf(out, "  optikk %s\n", st.Current)
+	_, _ = fmt.Fprintf(out, "  optikk %s\n", st.Current)
 	switch {
 	case st.DevBuild:
-		fmt.Fprintf(out, "  development build — update checks do not apply\n")
+		_, _ = fmt.Fprintf(out, "  development build — update checks do not apply\n")
 	case st.Error != "":
-		fmt.Fprintf(out, "  ? could not check for updates: %s\n", st.Error)
+		_, _ = fmt.Fprintf(out, "  ? could not check for updates: %s\n", st.Error)
 	case st.UpdateAvailable:
-		fmt.Fprintf(out, "  ↑ %s is available — install it with: optikk update\n", st.Latest)
+		_, _ = fmt.Fprintf(out, "  ↑ %s is available — install it with: optikk update\n", st.Latest)
 	default:
-		fmt.Fprintf(out, "  ✓ up to date\n")
+		_, _ = fmt.Fprintf(out, "  ✓ up to date\n")
 	}
 }

@@ -14,37 +14,37 @@ type Host struct {
 	Disk       float64  `json:"disk"`
 	Saturation float64  `json:"saturation"`
 	RPS        *float64 `json:"rps,omitempty"`
-	ErrorRate  *float64 `json:"error_rate,omitempty"`
-	P99Ms      *float64 `json:"p99_ms,omitempty"`
+	ErrorRate  *float64 `json:"errorRate,omitempty"`
+	P99Ms      *float64 `json:"p99Ms,omitempty"`
 	Status     string   `json:"status,omitempty"`
-	LastSeen   string   `json:"last_seen,omitempty"`
+	LastSeen   string   `json:"lastSeen,omitempty"`
 }
 
 // InfraNode mirrors query/internal/modules/infrastructure/nodes.InfrastructureNode.
 type InfraNode struct {
 	Host           string   `json:"host"`
-	PodCount       int64    `json:"pod_count"`
-	ContainerCount int64    `json:"container_count"`
+	PodCount       int64    `json:"podCount"`
+	ContainerCount int64    `json:"containerCount"`
 	Services       []string `json:"services"`
-	RequestCount   int64    `json:"request_count"`
-	ErrorCount     int64    `json:"error_count"`
-	ErrorRate      float64  `json:"error_rate"`
-	AvgLatencyMs   float64  `json:"avg_latency_ms"`
-	P95LatencyMs   float64  `json:"p95_latency_ms"`
-	LastSeen       string   `json:"last_seen"`
+	RequestCount   int64    `json:"requestCount"`
+	ErrorCount     int64    `json:"errorCount"`
+	ErrorRate      float64  `json:"errorRate"`
+	AvgLatencyMs   float64  `json:"avgLatencyMs"`
+	P95LatencyMs   float64  `json:"p95LatencyMs"`
+	LastSeen       string   `json:"lastSeen"`
 }
 
 // FleetPod mirrors query/internal/modules/infrastructure/fleet.FleetPod.
 type FleetPod struct {
-	PodName      string   `json:"pod_name"`
+	PodName      string   `json:"podName"`
 	Host         string   `json:"host"`
 	Services     []string `json:"services"`
-	RequestCount int64    `json:"request_count"`
-	ErrorCount   int64    `json:"error_count"`
-	ErrorRate    float64  `json:"error_rate"`
-	AvgLatencyMs float64  `json:"avg_latency_ms"`
-	P95LatencyMs float64  `json:"p95_latency_ms"`
-	LastSeen     string   `json:"last_seen"`
+	RequestCount int64    `json:"requestCount"`
+	ErrorCount   int64    `json:"errorCount"`
+	ErrorRate    float64  `json:"errorRate"`
+	AvgLatencyMs float64  `json:"avgLatencyMs"`
+	P95LatencyMs float64  `json:"p95LatencyMs"`
+	LastSeen     string   `json:"lastSeen"`
 }
 
 // InstanceMetric mirrors the CPU/memory by-instance response rows.
@@ -52,16 +52,17 @@ type InstanceMetric struct {
 	Host        string   `json:"host"`
 	Pod         string   `json:"pod"`
 	Container   string   `json:"container"`
-	ServiceName string   `json:"service_name"`
+	ServiceName string   `json:"serviceName"`
 	Value       *float64 `json:"value"`
 }
 
 // ListHosts returns host-level saturation and RED metrics.
 func (c *Client) ListHosts(ctx context.Context, startMs, endMs int64, service string) ([]Host, error) {
-	path := fmt.Sprintf("/v1/infrastructure/hosts?startTime=%d&endTime=%d", startMs, endMs)
+	params := rangeParams(startMs, endMs)
 	if service != "" {
-		path += "&service=" + service
+		params.Set("service", service)
 	}
+	path := "/v1/infrastructure/hosts?" + params.Encode()
 	var resp []Host
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
@@ -80,8 +81,12 @@ func (c *Client) ListNodes(ctx context.Context, startMs, endMs int64) ([]InfraNo
 }
 
 // ListFleetPods returns pod-level RED aggregates.
-func (c *Client) ListFleetPods(ctx context.Context, startMs, endMs int64) ([]FleetPod, error) {
-	path := fmt.Sprintf("/v1/infrastructure/fleet/pods?startTime=%d&endTime=%d", startMs, endMs)
+func (c *Client) ListFleetPods(ctx context.Context, startMs, endMs int64, host string) ([]FleetPod, error) {
+	params := rangeParams(startMs, endMs)
+	if host != "" {
+		params.Set("host", host)
+	}
+	path := "/v1/infrastructure/fleet/pods?" + params.Encode()
 	var resp []FleetPod
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err

@@ -40,11 +40,11 @@ Optikk is a hosted service: the CLI talks to `https://api.optikk.in` by default,
 - `optikk config current-context` / `use-context` / `get-contexts` / `delete-context` - Manage contexts.
 - `optikk signup` / `onboard` - Create account & tenant, print ingest api_key + OTLP env pair.
 - `optikk verify` - Confirm telemetry is arriving (exits non-zero when the window is empty).
-- `optikk users add|list` - Invite teammates (no `--password` = set-password email) and list members.
+- `optikk users add|list|set-role|remove` - Invite and manage tenant members.
 - `optikk login` - Browser device-authorization login.
-- `optikk auth login|status|logout` - Password login / check session / logout.
+- `optikk auth login|status|logout` - Password login / check session / logout. Password reset, email verification, password changes, and device approval are also native commands.
 - `optikk whoami` - Show the account, tenant, and API of the current session.
-- `optikk keys rotate|revoke` - Rotate or revoke your ingest API key.
+- `optikk keys rotate|revoke|endpoints` - Manage the ingest key and print OTLP endpoints.
 
 ### Getting Around
 - `optikk status` - Is the API reachable, am I signed in, is there an update?
@@ -53,16 +53,19 @@ Optikk is a hosted service: the CLI talks to `https://api.optikk.in` by default,
 - `optikk docs` / `support` / `feedback` - Open documentation, support, or file an issue.
 
 ### Data & Query
-- **Traces:** `optikk traces search -q <query>` · `get <id>` · `trend` · `critical-path` · `service-map`
-- **Logs:** `optikk logs search -q <query>` · `trace <trace-id>` · `facets` · `summary` · `trend`
-- **Errors:** `optikk errors list` · `get <group>` · `traces <group>` · `timeseries <group>` · `latest <group>`
-- **Metrics:** `optikk metrics list` · `query` · `tags`
-- **Services:** `optikk services list` · `topology` · `summary` · `top-endpoints` · `errors`
-- **Infrastructure:** `optikk infra hosts|nodes|pods|cpu|memory`
-- **LLM/AI:** `optikk llm apps|cost|timeseries|traces`
-- **Saturation:** `optikk saturation db-systems|db-latency|kafka-topology|kafka-throughput`
-- **Dashboards:** `optikk dashboards list` · `get` · `create` · `update` · `delete`
-- **Monitors:** `optikk monitors list` · `get` · `create` · `update` · `delete` · `mute` · `unmute` · `ack`
+- **Traces:** search, facets, suggestions, trends, consolidated detail, span events/attributes, related traces, critical/error paths, and service maps.
+- **Logs:** search, get, suggestions, trace correlation, facets, summary, and trends.
+- **Errors:** filtered groups, facets, overview, hotspots, service rates, group detail, occurrences, timeseries, and environment/version facets.
+- **Metrics:** names, tag values, single-query exploration, and full multi-query JSON requests (`metrics query-file`).
+- **Services:** fleet overview, topology, RED summaries and timeseries, endpoint/database rankings, operation baselines, and saturation.
+- **Infrastructure:** fleet hosts/pods/nodes, CPU/memory summaries, host/pod detail and metric series, node summaries, and node services.
+- **Deployments:** list releases and compare traffic, errors, endpoints, and dependencies against a baseline.
+- **LLM/AI:** overview, models, traces and span I/O, datasets/runs, evaluators, prompts, provider keys, playground completions, scores, sessions, and end-user analytics.
+- **Saturation:** database systems/latency/ops/query explorer/query detail and Kafka throughput/groups/clients/topology.
+- **Dashboards:** full page and widget CRUD, plus import/export.
+- **Monitors & notifications:** monitor CRUD/actions/activity/series/timelines and notification integration/channel/policy/template management.
+
+Run `optikk agent schema` for the authoritative machine-readable command and flag inventory. JSON-backed create/update commands accept `--file <path>` or `--file -` for stdin. Every destructive command requires `--yes`, including in agent mode.
 
 ## AI Agents
 
@@ -73,4 +76,4 @@ The CLI is built to be driven end-to-end by AI coding agents (Claude Code, Codex
 - Exit codes: `0` ok · `1` error · `2` usage · `3` auth · `4` network unreachable · `5` API error.
 - `optikk agent schema` emits the full command tree, exit codes, and example playbooks as JSON.
 
-**Breaking changes vs. earlier builds:** `--agent` no longer auto-confirms `dashboards/monitors delete` or `update` — pass `--yes`; and `signup`/`onboard` no longer prompt on a non-TTY stdin (pipe-fed answers) — pass all flags instead.
+**Breaking changes vs. earlier builds:** `--agent` never auto-confirms destructive operations — pass `--yes`; and `signup`/`onboard` no longer prompt on a non-TTY stdin (pipe-fed answers) — pass all flags instead.

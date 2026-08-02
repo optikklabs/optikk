@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
 
@@ -18,8 +19,16 @@ func newKeysCmd(app *App) *cobra.Command {
 		Short:   "Rotate or revoke your tenant's ingest API key",
 		Example: "  optikk keys rotate\n  optikk keys revoke --yes",
 	}
-	cmd.AddCommand(newKeysRotateCmd(app), newKeysRevokeCmd(app))
+	cmd.AddCommand(newKeysRotateCmd(app), newKeysRevokeCmd(app), newKeysEndpointsCmd(app))
 	return cmd
+}
+
+func newKeysEndpointsCmd(app *App) *cobra.Command {
+	return &cobra.Command{Use: "endpoints", Short: "Show tenant OTLP ingestion endpoints", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
+			return client.GetJSON(cmd.Context(), "/v1/tenants/current/ingestion-endpoints", nil)
+		})
+	}}
 }
 
 // keyDoc is the machine-readable result of keys rotate/revoke.
@@ -35,7 +44,7 @@ func newKeysRotateCmd(app *App) *cobra.Command {
 		Short: "Issue a fresh API key; the previous key stops working",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := adminClient()
+			client, err := adminClient(app)
 			if err != nil {
 				return err
 			}
@@ -45,9 +54,9 @@ func newKeysRotateCmd(app *App) *cobra.Command {
 			}
 			doc := keyDoc{Status: "rotated", APIKey: tenant.APIKey, Note: keyCacheNote}
 			return writeResult(cmd, app, doc, func(w io.Writer) {
-				fmt.Fprintf(w, "rotated. new api_key: %s\n", doc.APIKey)
-				fmt.Fprintln(w, "update OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<new key> on your services.")
-				fmt.Fprintf(w, "note: %s.\n", keyCacheNote)
+				_, _ = fmt.Fprintf(w, "rotated. new api_key: %s\n", doc.APIKey)
+				_, _ = fmt.Fprintln(w, "update OTEL_EXPORTER_OTLP_HEADERS=x-api-key=<new key> on your services.")
+				_, _ = fmt.Fprintf(w, "note: %s.\n", keyCacheNote)
 			})
 		},
 	}
@@ -65,7 +74,7 @@ func newKeysRevokeCmd(app *App) *cobra.Command {
 					"revoke disables ingest for your whole tenant",
 					"re-run with --yes to confirm")
 			}
-			client, err := adminClient()
+			client, err := adminClient(app)
 			if err != nil {
 				return err
 			}
@@ -74,8 +83,8 @@ func newKeysRevokeCmd(app *App) *cobra.Command {
 			}
 			doc := keyDoc{Status: "revoked", Note: keyCacheNote}
 			return writeResult(cmd, app, doc, func(w io.Writer) {
-				fmt.Fprintln(w, "revoked. ingest is disabled; run `optikk keys rotate` to issue a new key.")
-				fmt.Fprintf(w, "note: %s.\n", keyCacheNote)
+				_, _ = fmt.Fprintln(w, "revoked. ingest is disabled; run `optikk keys rotate` to issue a new key.")
+				_, _ = fmt.Fprintf(w, "note: %s.\n", keyCacheNote)
 			})
 		},
 	}

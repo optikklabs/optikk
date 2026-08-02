@@ -2,6 +2,7 @@ package apiclient
 
 import (
 	"context"
+	"fmt"
 )
 
 // Login authenticates and stores the returned JWT on the client.
@@ -133,4 +134,51 @@ func (c *Client) ListUsers(ctx context.Context) ([]User, error) {
 	var users []User
 	err := c.do(ctx, "GET", "/v1/users", nil, &users)
 	return users, err
+}
+
+// UpdateUserRole changes a tenant member's role (admin-gated).
+func (c *Client) UpdateUserRole(ctx context.Context, userID int64, role string) (User, error) {
+	var user User
+	err := c.do(ctx, "PATCH", fmt.Sprintf("/v1/users/%d/role", userID), map[string]string{"role": role}, &user)
+	return user, err
+}
+
+// RemoveUser deactivates a tenant member (admin-gated).
+func (c *Client) RemoveUser(ctx context.Context, userID int64) error {
+	return c.do(ctx, "DELETE", fmt.Sprintf("/v1/users/%d", userID), nil, nil)
+}
+
+// ForgotPassword requests a reset email. The endpoint intentionally returns
+// no account-existence signal.
+func (c *Client) ForgotPassword(ctx context.Context, email string) error {
+	return c.do(ctx, "POST", "/v1/auth/forgot-password", map[string]string{"email": email}, nil)
+}
+
+// ResetPassword consumes a reset token and sets the new password.
+func (c *Client) ResetPassword(ctx context.Context, token, password string) error {
+	return c.do(ctx, "POST", "/v1/auth/reset-password", map[string]string{"token": token, "password": password}, nil)
+}
+
+// ChangePassword changes the authenticated user's password.
+func (c *Client) ChangePassword(ctx context.Context, currentPassword, newPassword string) error {
+	body := map[string]string{"currentPassword": currentPassword, "newPassword": newPassword}
+	return c.do(ctx, "POST", "/v1/auth/change-password", body, nil)
+}
+
+// VerifyEmailResult is returned after successful email verification.
+type VerifyEmailResult struct {
+	AccessToken string `json:"accessToken"`
+	APIKey      string `json:"apiKey"`
+}
+
+// VerifyEmail consumes a signup verification token.
+func (c *Client) VerifyEmail(ctx context.Context, token string) (VerifyEmailResult, error) {
+	var result VerifyEmailResult
+	err := c.do(ctx, "POST", "/v1/auth/verify-email", map[string]string{"token": token}, &result)
+	return result, err
+}
+
+// ApproveDevice authorizes a pending CLI device-login code.
+func (c *Client) ApproveDevice(ctx context.Context, userCode string) error {
+	return c.do(ctx, "POST", "/v1/auth/device/approve", map[string]string{"user_code": userCode}, nil)
 }

@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/optikklabs/optikk/internal/clitime"
@@ -19,6 +20,8 @@ func newLogsCmd(app *App) *cobra.Command {
 	}
 	cmd.AddCommand(
 		newLogsSearchCmd(app),
+		newLogsGetCmd(app),
+		newSuggestCmd(app, "logs"),
 		newLogsTraceCmd(app),
 		newLogsAggCmd(app, "facets", "Show facet counts over matching logs", (*queryclient.Client).LogFacets),
 		newLogsAggCmd(app, "summary", "Show aggregate summary stats over matching logs", (*queryclient.Client).LogSummary),
@@ -65,11 +68,21 @@ func logRow(v any) []string {
 		body = body[:117] + "..."
 	}
 	return []string{
-		l.Timestamp.Format("15:04:05.000"),
+		formatLogTimestamp(l.Timestamp),
 		l.ServiceName,
 		l.SeverityText,
 		body,
 	}
+}
+
+func formatLogTimestamp(value string) string {
+	if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return parsed.Format("15:04:05.000")
+	}
+	if ns, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return time.Unix(0, ns).Format("15:04:05.000")
+	}
+	return value
 }
 
 // newLogsAggCmd builds a DSL-filtered log aggregation command emitting raw JSON.
@@ -88,7 +101,7 @@ func newLogsAggCmd(app *App, use, short string, fn func(*queryclient.Client, con
 			if query != "" {
 				result := dsl.Parse(query, dsl.LogKnownFields)
 				for _, e := range result.Errors {
-					fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s (at offset %d)\n", e.Message, e.Offset)
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s (at offset %d)\n", e.Message, e.Offset)
 				}
 				req.LogFilters = dsl.MapToLogFilters(result.Filters)
 			}
@@ -134,7 +147,7 @@ func newLogsSearchCmd(app *App) *cobra.Command {
 			if query != "" {
 				result := dsl.Parse(query, dsl.LogKnownFields)
 				for _, e := range result.Errors {
-					fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s (at offset %d)\n", e.Message, e.Offset)
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s (at offset %d)\n", e.Message, e.Offset)
 				}
 				req.LogFilters = dsl.MapToLogFilters(result.Filters)
 			}

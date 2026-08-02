@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// IngestionTotals is the per-signal record counts from /v1/ingestion/summary
+// IngestionTotals is the per-signal record counts from /v1/ingestion/overview
 // (subset we surface — the endpoint also reports bytes and other usage facts
 // the CLI does not need).
 type IngestionTotals struct {
@@ -19,11 +19,13 @@ type IngestionTotals struct {
 // `optikk verify`: nonzero totals prove telemetry is arriving end to end.
 func (c *Client) IngestionSummary(ctx context.Context, startMs, endMs int64) (*IngestionTotals, error) {
 	var resp struct {
-		Totals IngestionTotals `json:"totals"`
+		Summary struct {
+			Totals IngestionTotals `json:"totals"`
+		} `json:"summary"`
 	}
-	path := fmt.Sprintf("/v1/ingestion/summary?startTime=%d&endTime=%d", startMs, endMs)
+	path := fmt.Sprintf("/v1/ingestion/overview?startTime=%d&endTime=%d", startMs, endMs)
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}
-	return &resp.Totals, nil
+	return &resp.Summary.Totals, nil
 }

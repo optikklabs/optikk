@@ -40,11 +40,11 @@ func newVerifyCmd(app *App) *cobra.Command {
 			// The report always prints, pass or fail: the counts are the answer.
 			if err := writeResult(cmd, app, doc, func(w io.Writer) {
 				if doc.OK {
-					fmt.Fprintf(w, "✓ Telemetry is flowing (%s → %s)\n", doc.From, doc.To)
+					_, _ = fmt.Fprintf(w, "✓ Telemetry is flowing (%s → %s)\n", doc.From, doc.To)
 				} else {
-					fmt.Fprintf(w, "✗ No telemetry received (%s → %s)\n", doc.From, doc.To)
+					_, _ = fmt.Fprintf(w, "✗ No telemetry received (%s → %s)\n", doc.From, doc.To)
 				}
-				fmt.Fprintf(w, "  spans: %d  logs: %d  metric datapoints: %d\n",
+				_, _ = fmt.Fprintf(w, "  spans: %d  logs: %d  metric datapoints: %d\n",
 					doc.Records.Spans, doc.Records.Logs, doc.Records.Metrics)
 			}); err != nil {
 				return err

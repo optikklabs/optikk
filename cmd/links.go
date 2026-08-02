@@ -38,7 +38,9 @@ func newLinkCmd(l link) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Print before opening: on a headless machine the link is the output.
-			fmt.Fprintln(cmd.OutOrStdout(), l.url)
+			if _, err := fmt.Fprintln(cmd.OutOrStdout(), l.url); err != nil {
+				return err
+			}
 			browser.Open(l.url)
 			return nil
 		},

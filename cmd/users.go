@@ -11,8 +11,12 @@ import (
 )
 
 // adminClient builds an API client from the cached admin session.
-func adminClient() (*apiclient.Client, error) {
-	apiBase, token, err := apiclient.LoadToken()
+func adminClient(app *App) (*apiclient.Client, error) {
+	apiBase, err := app.API()
+	if err != nil {
+		return nil, err
+	}
+	token, err := resolveToken(app)
 	if err != nil {
 		return nil, clierr.New(clierr.Auth, "not authenticated",
 			"run: optikk login (or set OPTIKK_TOKEN)")
@@ -28,7 +32,56 @@ func newUsersCmd(app *App) *cobra.Command {
 		Aliases: []string{"user", "member", "members"},
 		Short:   "Manage your tenant's users",
 	}
-	cmd.AddCommand(newUsersAddCmd(app), newUsersListCmd(app))
+	cmd.AddCommand(newUsersAddCmd(app), newUsersListCmd(app), newUsersRoleCmd(app), newUsersRemoveCmd(app))
+	return cmd
+}
+
+func newUsersRoleCmd(app *App) *cobra.Command {
+	var role string
+	cmd := &cobra.Command{Use: "set-role <id>", Short: "Change a tenant member's role", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil || id <= 0 {
+			return fmt.Errorf("id must be a positive integer")
+		}
+		if role != "admin" && role != "member" {
+			return fmt.Errorf("--role must be admin or member")
+		}
+		client, err := adminClient(app)
+		if err != nil {
+			return err
+		}
+		user, err := client.UpdateUserRole(cmd.Context(), id, role)
+		if err != nil {
+			return err
+		}
+		return resolveOutput(cmd, app).WriteJSON(user)
+	}}
+	cmd.Flags().StringVar(&role, "role", "", "new role: admin|member (required)")
+	_ = cmd.MarkFlagRequired("role")
+	return cmd
+}
+
+func newUsersRemoveCmd(app *App) *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{Use: "remove <id>", Aliases: []string{"delete"}, Short: "Remove a tenant member", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if err := requireConfirmation(yes, "user "+args[0]); err != nil {
+			return err
+		}
+		id, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil || id <= 0 {
+			return fmt.Errorf("id must be a positive integer")
+		}
+		client, err := adminClient(app)
+		if err != nil {
+			return err
+		}
+		if err := client.RemoveUser(cmd.Context(), id); err != nil {
+			return err
+		}
+		resolveOutput(cmd, app).Msg("✓ Removed user %d", id)
+		return nil
+	}}
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm removal")
 	return cmd
 }
 
@@ -54,7 +107,7 @@ func newUsersAddCmd(app *App) *cobra.Command {
 			"emails the user a set-password link, making this an invite.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := adminClient()
+			client, err := adminClient(app)
 			if err != nil {
 				return err
 			}
@@ -73,9 +126,9 @@ func newUsersAddCmd(app *App) *cobra.Command {
 				Role: user.Role, TenantID: user.TenantID, Invited: password == "",
 			}
 			return writeResult(cmd, app, doc, func(w io.Writer) {
-				fmt.Fprintf(w, "✓ Added %s (user id %d) to tenant %d\n", doc.Email, doc.UserID, doc.TenantID)
+				_, _ = fmt.Fprintf(w, "✓ Added %s (user id %d) to tenant %d\n", doc.Email, doc.UserID, doc.TenantID)
 				if doc.Invited {
-					fmt.Fprintln(w, "  They will receive an email with a set-password link.")
+					_, _ = fmt.Fprintln(w, "  They will receive an email with a set-password link.")
 				}
 			})
 		},
@@ -92,7 +145,7 @@ func newUsersListCmd(app *App) *cobra.Command {
 		Short: "List your tenant's users",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := adminClient()
+			client, err := adminClient(app)
 			if err != nil {
 				return err
 			}
