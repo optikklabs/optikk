@@ -13,6 +13,10 @@ The script ([install.sh](install.sh)) downloads the latest [GitHub Release](http
 
 Once installed, `optikk update` keeps itself current.
 
+## Releases
+
+Every push to `main` that passes tests and `go vet` is tagged and published automatically. Conventional commit messages select the SemVer bump: `fix:` creates a patch release, `feat:` creates a minor release, and a `BREAKING CHANGE:` footer creates a major release. Commits without a recognized prefix default to a patch release.
+
 ## Quick Start
 
 ```bash
