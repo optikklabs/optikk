@@ -65,17 +65,22 @@ func (c *Client) RevokeAPIKey(ctx context.Context) (Tenant, error) {
 
 // DeviceCodeResult is the response of POST /v1/auth/device/code (RFC 8628).
 type DeviceCodeResult struct {
-	DeviceCode string `json:"device_code"`
-	UserCode   string `json:"user_code"`
+	DeviceCode string `json:"deviceCode"`
+	UserCode   string `json:"userCode"`
 	Interval   int    `json:"interval"`
-	ExpiresIn  int    `json:"expires_in"`
+	ExpiresIn  int    `json:"expiresIn"`
 }
 
 // StartDeviceAuth begins the browser-handoff login and returns the code pair.
 func (c *Client) StartDeviceAuth(ctx context.Context) (DeviceCodeResult, error) {
 	var res DeviceCodeResult
-	err := c.do(ctx, "POST", "/v1/auth/device/code", nil, &res)
-	return res, err
+	if err := c.do(ctx, "POST", "/v1/auth/device/code", nil, &res); err != nil {
+		return DeviceCodeResult{}, err
+	}
+	if res.DeviceCode == "" || res.UserCode == "" || res.ExpiresIn <= 0 {
+		return DeviceCodeResult{}, fmt.Errorf("device authorization response is missing required fields")
+	}
+	return res, nil
 }
 
 // DeviceTokenResult is the poll response; Status drives the CLI loop and
@@ -91,7 +96,7 @@ type DeviceTokenResult struct {
 func (c *Client) PollDeviceToken(ctx context.Context, deviceCode string) (DeviceTokenResult, error) {
 	var res DeviceTokenResult
 	err := c.do(ctx, "POST", "/v1/auth/device/token",
-		map[string]string{"device_code": deviceCode}, &res)
+		map[string]string{"deviceCode": deviceCode}, &res)
 	return res, err
 }
 
@@ -180,5 +185,5 @@ func (c *Client) VerifyEmail(ctx context.Context, token string) (VerifyEmailResu
 
 // ApproveDevice authorizes a pending CLI device-login code.
 func (c *Client) ApproveDevice(ctx context.Context, userCode string) error {
-	return c.do(ctx, "POST", "/v1/auth/device/approve", map[string]string{"user_code": userCode}, nil)
+	return c.do(ctx, "POST", "/v1/auth/device/approve", map[string]string{"userCode": userCode}, nil)
 }

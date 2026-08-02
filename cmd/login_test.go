@@ -13,7 +13,7 @@ import (
 func TestDeviceVerifyURLPointsAtTheWebApp(t *testing.T) {
 	got := deviceVerifyURL("XL6D-V4V9")
 
-	if want := endpoint.AppURL + "/device?user_code=XL6D-V4V9"; got != want {
+	if want := endpoint.AppURL + "/device?userCode=XL6D-V4V9"; got != want {
 		t.Errorf("deviceVerifyURL = %q, want %q", got, want)
 	}
 	if strings.Contains(got, endpoint.APIURL) {
@@ -24,7 +24,7 @@ func TestDeviceVerifyURLPointsAtTheWebApp(t *testing.T) {
 func TestDeviceVerifyURLEscapesTheUserCode(t *testing.T) {
 	got := deviceVerifyURL("A B&C=D")
 
-	if want := endpoint.AppURL + "/device?user_code=A+B%26C%3DD"; got != want {
+	if want := endpoint.AppURL + "/device?userCode=A+B%26C%3DD"; got != want {
 		t.Errorf("deviceVerifyURL = %q, want %q", got, want)
 	}
 }

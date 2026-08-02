@@ -38,10 +38,10 @@ func newLoginCmd(app *App) *cobra.Command {
 				// approval URL and code to its human. No browser: the agent's
 				// environment is usually headless.
 				writeNDJSON(w, map[string]any{
-					"status":           "approval_pending",
-					"verification_url": verifyURL,
-					"user_code":        code.UserCode,
-					"expires_in":       code.ExpiresIn,
+					"status":          "approval_pending",
+					"verificationURL": verifyURL,
+					"userCode":        code.UserCode,
+					"expiresIn":       code.ExpiresIn,
 				})
 			} else {
 				_, _ = fmt.Fprintf(w, "First, open this page in your browser:\n\n    %s\n\n", verifyURL)
@@ -58,7 +58,7 @@ func newLoginCmd(app *App) *cobra.Command {
 				return err
 			}
 			if app.AgentMode {
-				writeNDJSON(w, map[string]any{"status": "authenticated", "token_path": tokenPath})
+				writeNDJSON(w, map[string]any{"status": "authenticated", "tokenPath": tokenPath})
 				return nil
 			}
 			_, _ = fmt.Fprintf(w, "\n✓ Signed in. Token cached at %s\n", tokenPath)
@@ -74,7 +74,7 @@ func newLoginCmd(app *App) *cobra.Command {
 // this once did — hands the user a 404. It is deliberately not affected by
 // --api-url: pointing the CLI at a different API does not move the web app.
 func deviceVerifyURL(userCode string) string {
-	return fmt.Sprintf("%s/device?user_code=%s", endpoint.AppURL, url.QueryEscape(userCode))
+	return fmt.Sprintf("%s/device?userCode=%s", endpoint.AppURL, url.QueryEscape(userCode))
 }
 
 // pollDeviceToken loops at the server-advised interval until the user approves

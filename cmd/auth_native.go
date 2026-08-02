@@ -27,7 +27,7 @@ func newAuthApproveDeviceCmd(app *App) *cobra.Command {
 		if err := client.ApproveDevice(cmd.Context(), args[0]); err != nil {
 			return err
 		}
-		return writeResult(cmd, app, map[string]string{"status": "approved", "user_code": args[0]}, func(w io.Writer) { _, _ = fmt.Fprintln(w, "Device login approved.") })
+		return writeResult(cmd, app, map[string]string{"status": "approved", "userCode": args[0]}, func(w io.Writer) { _, _ = fmt.Fprintln(w, "Device login approved.") })
 	}}
 }
 
