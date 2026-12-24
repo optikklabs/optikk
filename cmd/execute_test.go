@@ -44,7 +44,7 @@ func TestExitCodesEndToEnd(t *testing.T) {
 	}{
 		{name: "onboard without flags is usage", args: []string{"--agent", "onboard"}, want: 2},
 		{name: "signup without flags is usage", args: []string{"--agent", "signup"}, want: 2},
-		{name: "auth login without flags is usage", args: []string{"--agent", "auth", "login"}, want: 2},
+		{name: "auth login with unknown flag is usage", args: []string{"--agent", "auth", "login", "--password", "x"}, want: 2},
 		{name: "delete without --yes is usage even in agent mode", args: []string{"--agent", "dashboards", "delete", "1"}, want: 2},
 		{name: "monitors delete without --yes is usage", args: []string{"--agent", "monitors", "delete", "1"}, want: 2},
 		{name: "keys revoke without --yes is usage", args: []string{"--agent", "keys", "revoke"}, want: 2},

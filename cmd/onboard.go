@@ -25,8 +25,12 @@ func newOnboardCmd(app *App) *cobra.Command {
 			client := apiclient.New(apiBase)
 
 			doc := onboardDoc{Status: "ready", Next: "optikk verify --from 15m"}
-			if cachedBase, tok, err := apiclient.LoadToken(); err == nil && cachedBase == apiBase {
-				client.SetToken(tok)
+			if cached, err := apiclient.LoadSession(); err == nil && cached.APIURL == apiBase {
+				token, err := resolveToken(cmd, app)
+				if err != nil {
+					return err
+				}
+				client.SetToken(token)
 				// The raw API key is only ever returned at signup or rotate; an
 				// existing session cannot fetch it again.
 				doc.Account = "cached_session"

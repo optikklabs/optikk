@@ -44,7 +44,7 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 		Short:   "List monitors",
 		Example: `  optikk monitors list --status triggered`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -98,7 +98,7 @@ func newMonitorsGetCmd(app *App) *cobra.Command {
 		Short: "Get monitor details",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -128,7 +128,7 @@ func newMonitorsCreateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("reading file: %w", err)
 			}
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -159,7 +159,7 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("reading file: %w", err)
 			}
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -199,7 +199,7 @@ func newMonitorsDeleteCmd(app *App) *cobra.Command {
 					fmt.Sprintf("refusing to delete monitor %d without confirmation", id),
 					"re-run with --yes")
 			}
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -236,7 +236,7 @@ func newMonitorsMuteCmd(app *App) *cobra.Command {
 				return fmt.Errorf("--duration must be a positive relative time (e.g. 1h, 30m)")
 			}
 
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -263,7 +263,7 @@ func newMonitorsUnmuteCmd(app *App) *cobra.Command {
 		Short: "Unmute a monitor",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -287,7 +287,7 @@ func newMonitorsAckCmd(app *App) *cobra.Command {
 		Short: "Acknowledge a triggered monitor",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -311,7 +311,7 @@ func newMonitorsTestCmd(app *App) *cobra.Command {
 		Short: "Run a test evaluation of a monitor",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}

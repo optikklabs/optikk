@@ -7,25 +7,32 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"time"
 )
 
-// Context is one named CLI profile: which API, tenant, and session it targets.
+// Context is one named CLI profile: API target, identity metadata, and session tokens.
 type Context struct {
-	APIURL   string `json:"api_url"`
-	TenantID int64  `json:"team_id"`
-	Token    string `json:"token"`
+	APIURL           string `json:"api_url"`
+	TenantID         int64  `json:"team_id,omitempty"`
+	Email            string `json:"email,omitempty"`
+	Token            string `json:"token,omitempty"`
+	RefreshToken     string `json:"refresh_token,omitempty"`
+	RefreshExpiresAt string `json:"refresh_expires_at,omitempty"`
 }
 
-// cliConfig is the on-disk kubectl-style config at ~/.optikk/config.json.
+// SessionUpdate carries session data returned by login, refresh, signup, or email verify.
+type SessionUpdate struct {
+	AccessToken      string
+	RefreshToken     string
+	RefreshExpiresIn int
+	Email            string
+	TenantID         int64
+}
+
+// cliConfig is the single on-disk CLI config and session store at ~/.optikk/config.json.
 type cliConfig struct {
 	CurrentContext string             `json:"current_context"`
 	Contexts       map[string]Context `json:"contexts"`
-}
-
-// legacyToken is the pre-contexts single session at ~/.optikk/token.json.
-type legacyToken struct {
-	APIBase string `json:"apiBase"`
-	Token   string `json:"token"`
 }
 
 const defaultContextName = "default"
@@ -46,50 +53,25 @@ func configPath() (string, error) {
 	return filepath.Join(dir, "config.json"), nil
 }
 
-func legacyTokenPath() (string, error) {
-	dir, err := optikkDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "token.json"), nil
-}
-
-// loadConfig reads config.json, migrating a legacy token.json into a default
-// context when config.json is absent. Returns an empty config if neither exists.
 func loadConfig() (cliConfig, error) {
 	path, err := configPath()
 	if err != nil {
 		return cliConfig{}, err
 	}
-	if b, err := os.ReadFile(path); err == nil {
-		var cfg cliConfig
-		if err := json.Unmarshal(b, &cfg); err != nil {
-			return cliConfig{}, err
-		}
-		if cfg.Contexts == nil {
-			cfg.Contexts = map[string]Context{}
-		}
-		return cfg, nil
-	}
-	return migrateLegacyToken()
-}
-
-// migrateLegacyToken folds an old token.json into an in-memory default context.
-func migrateLegacyToken() (cliConfig, error) {
-	cfg := cliConfig{CurrentContext: defaultContextName, Contexts: map[string]Context{}}
-	path, err := legacyTokenPath()
-	if err != nil {
-		return cfg, nil
-	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return cfg, nil
+		if os.IsNotExist(err) {
+			return cliConfig{CurrentContext: defaultContextName, Contexts: map[string]Context{}}, nil
+		}
+		return cliConfig{}, err
 	}
-	var t legacyToken
-	if err := json.Unmarshal(b, &t); err != nil {
-		return cfg, nil
+	var cfg cliConfig
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return cliConfig{}, err
 	}
-	cfg.Contexts[defaultContextName] = Context{APIURL: t.APIBase, Token: t.Token}
+	if cfg.Contexts == nil {
+		cfg.Contexts = map[string]Context{}
+	}
 	return cfg, nil
 }
 
@@ -98,14 +80,38 @@ func saveConfig(cfg cliConfig) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o600)
+	tmp, err := os.CreateTemp(dir, ".config-*.json")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
 }
 
 func currentName(cfg cliConfig) string {
@@ -115,8 +121,8 @@ func currentName(cfg cliConfig) string {
 	return defaultContextName
 }
 
-// SaveToken stores a session under the current context, preserving its tenant.
-func SaveToken(apiBase, token string) error {
+// SaveSession replaces tokens and identity metadata under the current context.
+func SaveSession(apiBase string, s SessionUpdate) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
@@ -124,53 +130,52 @@ func SaveToken(apiBase, token string) error {
 	name := currentName(cfg)
 	entry := cfg.Contexts[name]
 	entry.APIURL = apiBase
-	entry.Token = token
+	entry.Token = s.AccessToken
+	entry.RefreshToken = s.RefreshToken
+	entry.RefreshExpiresAt = ""
+	if s.RefreshToken != "" && s.RefreshExpiresIn > 0 {
+		entry.RefreshExpiresAt = time.Now().UTC().Add(time.Duration(s.RefreshExpiresIn) * time.Second).Format(time.RFC3339)
+	}
+	entry.Email = s.Email
+	entry.TenantID = s.TenantID
 	cfg.Contexts[name] = entry
 	cfg.CurrentContext = name
 	return saveConfig(cfg)
 }
 
-// LoadToken returns the current context's API base and JWT.
-func LoadToken() (apiBase, token string, err error) {
+// LoadSession returns the current context when it holds an access or refresh token.
+func LoadSession() (Context, error) {
 	cfg, err := loadConfig()
 	if err != nil {
-		return "", "", err
+		return Context{}, err
 	}
 	entry := cfg.Contexts[currentName(cfg)]
-	if entry.Token == "" {
-		return "", "", fmt.Errorf("no cached session; run: optikk login")
+	if entry.Token == "" && entry.RefreshToken == "" {
+		return Context{}, fmt.Errorf("no cached session; run: optikk auth login")
 	}
-	return entry.APIURL, entry.Token, nil
+	return entry, nil
 }
 
-// ClearToken removes the current context's cached session and any legacy
-// token.json. It is a no-op when nothing is cached.
-func ClearToken() error {
-	// Best-effort removal of the pre-contexts token file.
-	path, err := legacyTokenPath()
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-
+// ClearSession removes tokens and identity from the current context, preserving api_url and team_id.
+func ClearSession() error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
 	name := currentName(cfg)
 	entry, ok := cfg.Contexts[name]
-	if !ok || entry.Token == "" {
+	if !ok {
 		return nil
 	}
 	entry.Token = ""
+	entry.RefreshToken = ""
+	entry.RefreshExpiresAt = ""
+	entry.Email = ""
 	cfg.Contexts[name] = entry
 	return saveConfig(cfg)
 }
 
-// CurrentContext returns the active context (tenant id included), for callers
-// that need the default tenant beyond just the token.
+// CurrentContext returns the active context.
 func CurrentContext() (Context, error) {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -179,7 +184,7 @@ func CurrentContext() (Context, error) {
 	return cfg.Contexts[currentName(cfg)], nil
 }
 
-// SetContext upserts a context's API URL and tenant, preserving any token.
+// SetContext upserts a context's API URL and tenant, preserving any session.
 func SetContext(name, apiURL string, tenantID int64) error {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -195,9 +200,7 @@ func SetContext(name, apiURL string, tenantID int64) error {
 	return saveConfig(cfg)
 }
 
-// SetContextValue sets a single field on a named context, leaving the rest
-// (including any cached session) untouched. Supported keys are "api_url" and
-// "tenant_id"; the token is deliberately not settable — use `optikk login`.
+// SetContextValue sets a single field on a named context ("api_url" or "tenant_id").
 func SetContextValue(name, key, value string) error {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -235,8 +238,7 @@ func UnsetContextValue(name, key string) error {
 	}
 }
 
-// DeleteContext removes a context. When it was the active one, the current
-// context is cleared rather than silently pointing at a deleted entry.
+// DeleteContext removes a context.
 func DeleteContext(name string) error {
 	cfg, err := loadConfig()
 	if err != nil {

@@ -45,8 +45,7 @@ Optikk is a hosted service: the CLI talks to `https://api.optikk.in` by default,
 - `optikk signup` / `onboard` - Create account & tenant, print ingest api_key + OTLP env pair.
 - `optikk verify` - Confirm telemetry is arriving (exits non-zero when the window is empty).
 - `optikk users add|list|set-role|remove` - Invite and manage tenant members.
-- `optikk login` - Browser device-authorization login.
-- `optikk auth login|status|logout` - Password login / check session / logout. Password reset, email verification, password changes, and device approval are also native commands.
+- `optikk auth login|list|switch|status|print-access-token|logout` - Browser PKCE loopback login (`--no-launch-browser` or `--agent` for device-code flow; `optikk login` is an alias), multi-context listing/switching, auto-refreshed access token output, and server-revoking logout. Password reset, email verification, password changes, and device approval are also native commands.
 - `optikk whoami` - Show the account, tenant, and API of the current session.
 - `optikk keys rotate|revoke|endpoints` - Manage the ingest key and print OTLP endpoints.
 

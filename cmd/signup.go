@@ -181,7 +181,11 @@ func signupInteractive(cmd *cobra.Command, client *apiclient.Client, apiBase str
 		return apiclient.SignupResult{}, fmt.Errorf("signup failed: %w", err)
 	}
 	if res.AccessToken != "" {
-		if err := apiclient.SaveToken(apiBase, res.AccessToken); err != nil {
+		if err := apiclient.SaveSession(apiBase, apiclient.SessionUpdate{
+			AccessToken: res.AccessToken,
+			Email:       si.Email,
+			TenantID:    res.Tenant.ID,
+		}); err != nil {
 			return apiclient.SignupResult{}, err
 		}
 	}

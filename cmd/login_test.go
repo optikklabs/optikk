@@ -1,30 +1,34 @@
 package cmd
 
 import (
-	"strings"
 	"testing"
-
-	"github.com/optikklabs/optikk/internal/endpoint"
 )
 
-// The approval page lives on the web app. Building it from the API base is the
-// regression this guards: api.optikk.in serves the device routes as POST JSON
-// only, so an API-derived URL 404s and login cannot complete.
-func TestDeviceVerifyURLPointsAtTheWebApp(t *testing.T) {
-	got := deviceVerifyURL("XL6D-V4V9")
-
-	if want := endpoint.AppURL + "/device?userCode=XL6D-V4V9"; got != want {
-		t.Errorf("deviceVerifyURL = %q, want %q", got, want)
+func TestLoginAndAuthLoginShareFlags(t *testing.T) {
+	root := NewRootCmd()
+	for _, path := range [][]string{{"login"}, {"auth", "login"}} {
+		cmd := findCommand(root, path)
+		if cmd == nil {
+			t.Fatalf("command %v not registered", path)
+		}
+		if cmd.Flags().Lookup("no-launch-browser") == nil {
+			t.Errorf("%v missing --no-launch-browser", path)
+		}
+		if cmd.Flags().Lookup("app-url") == nil {
+			t.Errorf("%v missing --app-url", path)
+		}
+		if cmd.Flags().Lookup("password") != nil || cmd.Flags().Lookup("email") != nil {
+			t.Errorf("%v should not expose legacy --email/--password flags", path)
+		}
 	}
-	if strings.Contains(got, endpoint.APIURL) {
-		t.Errorf("device approval URL must not be built from the API base: %q", got)
-	}
-}
-
-func TestDeviceVerifyURLEscapesTheUserCode(t *testing.T) {
-	got := deviceVerifyURL("A B&C=D")
-
-	if want := endpoint.AppURL + "/device?userCode=A+B%26C%3DD"; got != want {
-		t.Errorf("deviceVerifyURL = %q, want %q", got, want)
+	for _, path := range [][]string{
+		{"auth", "list"},
+		{"auth", "switch"},
+		{"auth", "print-access-token"},
+		{"auth", "logout"},
+	} {
+		if findCommand(root, path) == nil {
+			t.Errorf("command %v not registered", path)
+		}
 	}
 }

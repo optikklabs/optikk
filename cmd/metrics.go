@@ -32,7 +32,7 @@ func newMetricsListCmd(app *App) *cobra.Command {
 		Short:   "List available metric names",
 		Example: `  optikk metrics list --from 1h --search cpu`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -75,7 +75,7 @@ func newMetricsQueryCmd(app *App) *cobra.Command {
 		Short:   "Execute a metrics timeseries query",
 		Example: `  optikk metrics query --metric system.cpu.usage --aggregation avg --from 1h`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -127,7 +127,7 @@ func newMetricsTagsCmd(app *App) *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		Example: `  optikk metrics tags system.cpu.usage --from 1h`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}

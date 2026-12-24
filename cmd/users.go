@@ -11,12 +11,12 @@ import (
 )
 
 // adminClient builds an API client from the cached admin session.
-func adminClient(app *App) (*apiclient.Client, error) {
+func adminClient(cmd *cobra.Command, app *App) (*apiclient.Client, error) {
 	apiBase, err := app.API()
 	if err != nil {
 		return nil, err
 	}
-	token, err := resolveToken(app)
+	token, err := resolveToken(cmd, app)
 	if err != nil {
 		return nil, clierr.New(clierr.Auth, "not authenticated",
 			"run: optikk login (or set OPTIKK_TOKEN)")
@@ -46,7 +46,7 @@ func newUsersRoleCmd(app *App) *cobra.Command {
 		if role != "admin" && role != "member" {
 			return fmt.Errorf("--role must be admin or member")
 		}
-		client, err := adminClient(app)
+		client, err := adminClient(cmd, app)
 		if err != nil {
 			return err
 		}
@@ -71,7 +71,7 @@ func newUsersRemoveCmd(app *App) *cobra.Command {
 		if err != nil || id <= 0 {
 			return fmt.Errorf("id must be a positive integer")
 		}
-		client, err := adminClient(app)
+		client, err := adminClient(cmd, app)
 		if err != nil {
 			return err
 		}
@@ -107,7 +107,7 @@ func newUsersAddCmd(app *App) *cobra.Command {
 			"emails the user a set-password link, making this an invite.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := adminClient(app)
+			client, err := adminClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -145,7 +145,7 @@ func newUsersListCmd(app *App) *cobra.Command {
 		Short: "List your tenant's users",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := adminClient(app)
+			client, err := adminClient(cmd, app)
 			if err != nil {
 				return err
 			}

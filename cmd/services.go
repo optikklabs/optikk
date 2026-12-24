@@ -33,7 +33,7 @@ func newServicesListCmd(app *App) *cobra.Command {
 		Short:   "List RED metrics for every service in the fleet",
 		Example: `  optikk services list --from 1h`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -75,7 +75,7 @@ func newServicesTopologyCmd(app *App) *cobra.Command {
 		Short:   "Show the service dependency graph",
 		Example: `  optikk services topology --service api --from 1h`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -104,7 +104,7 @@ func newServicesErrorsCmd(app *App) *cobra.Command {
 		Short:   "List aggregated error groups",
 		Example: `  optikk services errors --service api --from 1h`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -156,7 +156,7 @@ func newServicesSummaryCmd(app *App) *cobra.Command {
 			if service == "" {
 				return fmt.Errorf("--service is required")
 			}
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -192,7 +192,7 @@ func newServicesTopEndpointsCmd(app *App) *cobra.Command {
 		Short:   "Show the busiest endpoints across the fleet or one service",
 		Example: `  optikk services top-endpoints --service api --from 1h`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}

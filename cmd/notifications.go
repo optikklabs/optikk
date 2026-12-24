@@ -119,7 +119,7 @@ func newNotificationDeleteCmd(app *App, resource notificationResource) *cobra.Co
 			if err := requireConfirmation(yes, resource.singular+" "+args[0]); err != nil {
 				return err
 			}
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}

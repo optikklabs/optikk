@@ -3,83 +3,126 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"net/url"
+	"io"
 	"time"
 
 	"github.com/optikklabs/optikk/internal/apiclient"
 	"github.com/optikklabs/optikk/internal/browser"
 	"github.com/optikklabs/optikk/internal/endpoint"
+	"github.com/optikklabs/optikk/internal/oauthloopback"
 	"github.com/spf13/cobra"
 )
 
+const loopbackTimeout = 5 * time.Minute
+
+func addLoginFlags(cmd *cobra.Command, noLaunchBrowser *bool, appURL *string) {
+	cmd.Flags().BoolVar(noLaunchBrowser, "no-launch-browser", false, "use device-code flow instead of opening a local browser callback")
+	cmd.Flags().StringVar(appURL, "app-url", "", "web app base URL for browser sign-in (default: "+endpoint.AppURL+")")
+}
+
 func newLoginCmd(app *App) *cobra.Command {
-	return &cobra.Command{
+	var noLaunchBrowser bool
+	var appURL string
+	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Sign in via your browser (device authorization)",
-		Long: "Starts an RFC 8628 device-authorization login: prints a short code, " +
-			"opens the approval page in your browser, and polls until you confirm.",
-		Args: cobra.NoArgs,
+		Short: "Sign in via your browser (alias for `optikk auth login`)",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			apiBase, err := app.API()
-			if err != nil {
-				return err
-			}
-			client := apiclient.New(apiBase)
-
-			code, err := client.StartDeviceAuth(cmd.Context())
-			if err != nil {
-				return fmt.Errorf("could not start login: %w\n\nIs the API running at %s?", err, apiBase)
-			}
-
-			verifyURL := deviceVerifyURL(code.UserCode)
-			w := cmd.OutOrStdout()
-			if app.AgentMode {
-				// One NDJSON line before polling, so the agent can relay the
-				// approval URL and code to its human. No browser: the agent's
-				// environment is usually headless.
-				writeNDJSON(w, map[string]any{
-					"status":          "approval_pending",
-					"verificationURL": verifyURL,
-					"userCode":        code.UserCode,
-					"expiresIn":       code.ExpiresIn,
-				})
-			} else {
-				_, _ = fmt.Fprintf(w, "First, open this page in your browser:\n\n    %s\n\n", verifyURL)
-				_, _ = fmt.Fprintf(w, "and confirm this code:\n\n    %s\n\n", code.UserCode)
-				browser.Open(verifyURL)
-				_, _ = fmt.Fprintln(w, "Waiting for approval…")
-			}
-
-			token, err := pollDeviceToken(cmd.Context(), client, code)
-			if err != nil {
-				return err
-			}
-			if err := apiclient.SaveToken(apiBase, token); err != nil {
-				return err
-			}
-			if app.AgentMode {
-				writeNDJSON(w, map[string]any{"status": "authenticated", "tokenPath": tokenPath})
-				return nil
-			}
-			_, _ = fmt.Fprintf(w, "\n✓ Signed in. Token cached at %s\n", tokenPath)
-			return nil
+			return runAuthLogin(cmd, app, noLaunchBrowser, appURL)
 		},
 	}
+	addLoginFlags(cmd, &noLaunchBrowser, &appURL)
+	return cmd
 }
 
-// deviceVerifyURL builds the browser page that approves a device login.
-//
-// The page is served by the web app, not the API: api.optikk.in exposes the
-// device endpoints only as POST JSON, so deriving this from the API base — as
-// this once did — hands the user a 404. It is deliberately not affected by
-// --api-url: pointing the CLI at a different API does not move the web app.
-func deviceVerifyURL(userCode string) string {
-	return fmt.Sprintf("%s/device?userCode=%s", endpoint.AppURL, url.QueryEscape(userCode))
+func runAuthLogin(cmd *cobra.Command, app *App, noLaunchBrowser bool, appURL string) error {
+	apiBase, err := app.API()
+	if err != nil {
+		return err
+	}
+	client := apiclient.New(apiBase)
+
+	var session apiclient.CLISession
+	if noLaunchBrowser || app.AgentMode {
+		session, err = loginWithDeviceCode(cmd, app, client, apiBase)
+	} else {
+		if appURL == "" {
+			appURL = endpoint.AppURL
+		}
+		session, err = loginWithLoopback(cmd, client, appURL)
+	}
+	if err != nil {
+		return err
+	}
+	if err := apiclient.SaveSession(apiBase, session.ToUpdate()); err != nil {
+		return err
+	}
+
+	doc := authDoc{
+		Status:    "authenticated",
+		Email:     session.User.Email,
+		TenantID:  session.Tenant.ID,
+		API:       apiBase,
+		TokenPath: tokenPath,
+	}
+	if app.AgentMode {
+		writeNDJSON(cmd.OutOrStdout(), doc)
+		return nil
+	}
+	return writeResult(cmd, app, doc, func(w io.Writer) {
+		_, _ = fmt.Fprintf(w, "\n✓ Signed in as %s (tenant %d)\n", session.User.Email, session.Tenant.ID)
+		_, _ = fmt.Fprintf(w, "  Session cached at %s\n", tokenPath)
+	})
 }
 
-// pollDeviceToken loops at the server-advised interval until the user approves
-// or the code expires, honoring RFC 8628 slow_down back-off.
-func pollDeviceToken(ctx context.Context, client *apiclient.Client, code apiclient.DeviceCodeResult) (string, error) {
+func loginWithLoopback(cmd *cobra.Command, client *apiclient.Client, appURL string) (apiclient.CLISession, error) {
+	pkce := oauthloopback.GeneratePKCE()
+	state := oauthloopback.GenerateState()
+	srv, err := oauthloopback.Start(state)
+	if err != nil {
+		return apiclient.CLISession{}, err
+	}
+	authURL := oauthloopback.AuthorizeURL(appURL, srv.RedirectURI, state, pkce.Challenge, apiclient.DeviceName())
+
+	w := cmd.OutOrStdout()
+	_, _ = fmt.Fprintf(w, "Opening your browser to sign in:\n\n    %s\n\n", authURL)
+	browser.Open(authURL)
+	_, _ = fmt.Fprintln(w, "Waiting for approval…")
+
+	ctx, cancel := context.WithTimeout(cmd.Context(), loopbackTimeout)
+	defer cancel()
+
+	code, err := srv.Wait(ctx)
+	if err != nil {
+		return apiclient.CLISession{}, err
+	}
+	return client.ExchangeCLICode(cmd.Context(), code, pkce.Verifier, srv.RedirectURI)
+}
+
+func loginWithDeviceCode(cmd *cobra.Command, app *App, client *apiclient.Client, apiBase string) (apiclient.CLISession, error) {
+	code, err := client.StartDeviceAuth(cmd.Context(), apiclient.DeviceName())
+	if err != nil {
+		return apiclient.CLISession{}, fmt.Errorf("could not start login: %w\n\nIs the API running at %s?", err, apiBase)
+	}
+
+	w := cmd.OutOrStdout()
+	if app.AgentMode {
+		writeNDJSON(w, map[string]any{
+			"status":          "approval_pending",
+			"verificationURL": code.VerificationURIComplete,
+			"userCode":        code.UserCode,
+			"expiresIn":       code.ExpiresIn,
+		})
+	} else {
+		_, _ = fmt.Fprintf(w, "First, open this page in your browser:\n\n    %s\n\n", code.VerificationURIComplete)
+		_, _ = fmt.Fprintf(w, "and confirm this code:\n\n    %s\n\n", code.UserCode)
+		_, _ = fmt.Fprintln(w, "Waiting for approval…")
+	}
+
+	return pollDeviceToken(cmd.Context(), client, code)
+}
+
+func pollDeviceToken(ctx context.Context, client *apiclient.Client, code apiclient.DeviceCodeResult) (apiclient.CLISession, error) {
 	interval := time.Duration(code.Interval) * time.Second
 	if interval <= 0 {
 		interval = 5 * time.Second
@@ -89,27 +132,29 @@ func pollDeviceToken(ctx context.Context, client *apiclient.Client, code apiclie
 	for {
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return apiclient.CLISession{}, ctx.Err()
 		case <-time.After(interval):
 		}
 		if time.Now().After(deadline) {
-			return "", fmt.Errorf("login timed out; run `optikk login` again")
+			return apiclient.CLISession{}, fmt.Errorf("login timed out; run `optikk auth login` again")
 		}
 
 		res, err := client.PollDeviceToken(ctx, code.DeviceCode)
 		if err != nil {
-			return "", err
+			return apiclient.CLISession{}, err
 		}
 		switch res.Status {
 		case "complete":
-			if res.Session == nil || res.Session.AccessToken == "" {
-				return "", fmt.Errorf("login completed but no token was returned")
+			if res.Session == nil || res.Session.AccessToken == "" || res.Session.RefreshToken == "" {
+				return apiclient.CLISession{}, fmt.Errorf("login completed without session tokens")
 			}
-			return res.Session.AccessToken, nil
+			return *res.Session, nil
+		case "access_denied":
+			return apiclient.CLISession{}, oauthloopback.ErrAccessDenied
 		case "slow_down":
 			interval += 5 * time.Second
 		case "expired_token":
-			return "", fmt.Errorf("login code expired; run `optikk login` again")
+			return apiclient.CLISession{}, fmt.Errorf("login code expired; run `optikk auth login` again")
 		case "authorization_pending":
 			// keep waiting
 		}

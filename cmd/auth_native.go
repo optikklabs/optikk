@@ -20,7 +20,7 @@ func newAuthNativeCommands(app *App) []*cobra.Command {
 
 func newAuthApproveDeviceCmd(app *App) *cobra.Command {
 	return &cobra.Command{Use: "approve-device <user-code>", Short: "Approve a pending device login", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		client, err := adminClient(app)
+		client, err := adminClient(cmd, app)
 		if err != nil {
 			return err
 		}
@@ -78,7 +78,7 @@ func newAuthResetPasswordCmd(app *App) *cobra.Command {
 func newAuthChangePasswordCmd(app *App) *cobra.Command {
 	var currentPassword, newPassword string
 	cmd := &cobra.Command{Use: "change-password", Short: "Change the authenticated user's password", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		client, err := adminClient(app)
+		client, err := adminClient(cmd, app)
 		if err != nil {
 			return err
 		}
@@ -106,7 +106,7 @@ func newAuthVerifyEmailCmd(app *App) *cobra.Command {
 			return err
 		}
 		if result.AccessToken != "" {
-			if err := apiclient.SaveToken(apiBase, result.AccessToken); err != nil {
+			if err := apiclient.SaveSession(apiBase, apiclient.SessionUpdate{AccessToken: result.AccessToken}); err != nil {
 				return err
 			}
 		}

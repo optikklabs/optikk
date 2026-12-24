@@ -10,9 +10,7 @@ export OPTIKK_API_URL="http://localhost:8080"
 export OPTIKK_OUTPUT="json"
 export FORCE_AGENT_MODE="1"
 
-# 1. Auth
-echo "Testing auth login..."
-go run ./main.go auth login --email admin@optikk.dev --password 'Password123!'
+# 1. Auth (expects an active session or OPTIKK_TOKEN)
 echo "Testing auth status..."
 go run ./main.go auth status
 

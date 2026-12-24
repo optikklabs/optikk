@@ -66,7 +66,7 @@ func parsePositiveID(raw string) (int64, error) {
 }
 
 func writeJSONRequest(cmd *cobra.Command, app *App, request func(*queryclient.Client) (any, error)) error {
-	client, err := resolveClient(app)
+	client, err := resolveClient(cmd, app)
 	if err != nil {
 		return err
 	}

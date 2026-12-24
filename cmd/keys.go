@@ -44,7 +44,7 @@ func newKeysRotateCmd(app *App) *cobra.Command {
 		Short: "Issue a fresh API key; the previous key stops working",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := adminClient(app)
+			client, err := adminClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -74,7 +74,7 @@ func newKeysRevokeCmd(app *App) *cobra.Command {
 					"revoke disables ingest for your whole tenant",
 					"re-run with --yes to confirm")
 			}
-			client, err := adminClient(app)
+			client, err := adminClient(cmd, app)
 			if err != nil {
 				return err
 			}

@@ -40,7 +40,7 @@ func newLogsTraceCmd(app *App) *cobra.Command {
 		Example: "  optikk logs trace 4bf92f3577b34da6a3ce929d0e0e4736",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -126,7 +126,7 @@ func newLogsSearchCmd(app *App) *cobra.Command {
 		Short:   "Search logs by query",
 		Example: `  optikk logs search --query "severity_text:ERROR service_name:api" --from 15m --limit 50`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}

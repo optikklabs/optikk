@@ -41,7 +41,7 @@ func newDashboardsListCmd(app *App) *cobra.Command {
 		Use:   "list",
 		Short: "List dashboard pages",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -83,7 +83,7 @@ func newDashboardsGetCmd(app *App) *cobra.Command {
 		Short: "Get dashboard page details",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -111,7 +111,7 @@ func newDashboardsCreateCmd(app *App) *cobra.Command {
 		Short:   "Create a new dashboard page",
 		Example: `  optikk dashboards create --name "API Overview" --tags api,production`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -152,7 +152,7 @@ func newDashboardsUpdateCmd(app *App) *cobra.Command {
 		Short: "Update a dashboard page",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -203,7 +203,7 @@ func newDashboardsDeleteCmd(app *App) *cobra.Command {
 					fmt.Sprintf("refusing to delete dashboard %d without confirmation", id),
 					"re-run with --yes")
 			}
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -229,7 +229,7 @@ func newDashboardsExportCmd(app *App) *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		Example: `  optikk dashboards export 3 -o dashboard.json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -277,7 +277,7 @@ func newDashboardsImportCmd(app *App) *cobra.Command {
 			if err := json.Unmarshal(data, &export); err != nil {
 				return fmt.Errorf("parsing import file: %w", err)
 			}
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}

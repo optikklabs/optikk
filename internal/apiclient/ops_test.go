@@ -15,15 +15,15 @@ func TestStartDeviceAuthUsesCamelCaseResponse(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/auth/device/code" {
 			t.Errorf("request = %s %s", r.Method, r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"success":true,"data":{"deviceCode":"device-secret","userCode":"ABCD-2345","interval":3,"expiresIn":600}}`))
+		_, _ = w.Write([]byte(`{"success":true,"data":{"deviceCode":"device-secret","userCode":"ABCD-2345","verificationUri":"https://app.optikk.in/device","verificationUriComplete":"https://app.optikk.in/device?userCode=ABCD-2345","interval":3,"expiresIn":600}}`))
 	}))
 	t.Cleanup(server.Close)
 
-	result, err := New(server.URL).StartDeviceAuth(context.Background())
+	result, err := New(server.URL).StartDeviceAuth(context.Background(), "dev-laptop")
 	if err != nil {
 		t.Fatalf("StartDeviceAuth: %v", err)
 	}
-	if result.DeviceCode != "device-secret" || result.UserCode != "ABCD-2345" || result.ExpiresIn != 600 {
+	if result.DeviceCode != "device-secret" || result.UserCode != "ABCD-2345" || result.VerificationURIComplete != "https://app.optikk.in/device?userCode=ABCD-2345" || result.ExpiresIn != 600 {
 		t.Fatalf("result = %#v", result)
 	}
 }
@@ -36,7 +36,7 @@ func TestStartDeviceAuthRejectsLegacySnakeCaseResponse(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	if _, err := New(server.URL).StartDeviceAuth(context.Background()); err == nil {
+	if _, err := New(server.URL).StartDeviceAuth(context.Background(), "dev-laptop"); err == nil {
 		t.Fatal("StartDeviceAuth accepted a legacy snake_case response")
 	}
 }

@@ -86,7 +86,7 @@ func newDashboardWidgetDeleteCmd(app *App) *cobra.Command {
 			if err := requireConfirmation(yes, fmt.Sprintf("widget %s from page %s", args[1], args[0])); err != nil {
 				return err
 			}
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}

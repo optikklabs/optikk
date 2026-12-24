@@ -22,10 +22,8 @@ If `optikk` is not installed yet:
 
 ## Authentication
 
-- Headless: `optikk auth login --email … --password …`, or set `OPTIKK_TOKEN`.
-- Human present: `optikk login --agent` emits
-  `{"status":"approval_pending","verificationURL":…,"userCode":…}` — relay
-  the URL and code to the user, then the command blocks until they approve.
+- Headless: `optikk auth login --no-launch-browser`, or set `OPTIKK_TOKEN`.
+- Human present: `optikk auth login` opens the browser for PKCE loopback sign-in (`optikk auth login --agent` runs the device flow and emits `{"status":"approval_pending","verificationURL":…,"userCode":…}` — relay the URL and code to the user, then wait for approval).
 - Check the session anytime: `optikk whoami --agent`.
 
 ## Onboarding (signup → instrument → verify)

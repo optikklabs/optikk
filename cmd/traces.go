@@ -107,7 +107,7 @@ func newTracesSearchCmd(app *App) *cobra.Command {
 		Short:   "Search traces by query",
 		Example: `  optikk traces search --query "service:api status:error" --from 1h --limit 10`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
@@ -197,7 +197,7 @@ func newTracesTrendCmd(app *App) *cobra.Command {
 		Short:   "View trace volume and error trends",
 		Example: `  optikk traces trend --query "service:api" --from 1h`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(app)
+			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}

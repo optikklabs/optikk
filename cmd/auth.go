@@ -1,27 +1,53 @@
 package cmd
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/optikklabs/optikk/internal/apiclient"
-	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/spf13/cobra"
 )
 
+// tokenPath is where CLI sessions and contexts are stored.
+const tokenPath = "~/.optikk/config.json"
+
+type authDoc struct {
+	Status    string `json:"status"`
+	Email     string `json:"email,omitempty"`
+	TenantID  int64  `json:"tenant_id,omitempty"`
+	API       string `json:"api,omitempty"`
+	TokenPath string `json:"token_path,omitempty"`
+}
+
+type authAccountDoc struct {
+	Context          string `json:"context"`
+	Active           bool   `json:"active"`
+	Email            string `json:"email,omitempty"`
+	TenantID         int64  `json:"tenant_id,omitempty"`
+	APIURL           string `json:"api_url"`
+	Authenticated    bool   `json:"authenticated"`
+	RefreshExpiresAt string `json:"refresh_expires_at,omitempty"`
+}
+
 func newAuthCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "auth",
-		Short:   "Authenticate with the Optikk API",
-		Long:    "Manage authentication sessions for data commands (traces, logs, metrics, dashboards, monitors).",
-		Example: "  optikk auth login\n  optikk auth login --email user@example.com --password '...'\n  optikk auth status\n  optikk auth logout",
+		Use:   "auth",
+		Short: "Authenticate with the Optikk API",
+		Long:  "Manage browser and headless CLI authentication sessions.",
+		Example: "  optikk auth login\n" +
+			"  optikk auth login --no-launch-browser\n" +
+			"  optikk auth list\n" +
+			"  optikk auth switch prod\n" +
+			"  optikk auth status\n" +
+			"  optikk auth print-access-token\n" +
+			"  optikk auth logout",
 	}
 	cmd.AddCommand(
 		newAuthLoginCmd(app),
+		newAuthListCmd(app),
+		newAuthSwitchCmd(app),
 		newAuthStatusCmd(app),
+		newAuthPrintAccessTokenCmd(app),
 		newAuthLogoutCmd(app),
 	)
 	cmd.AddCommand(newAuthNativeCommands(app)...)
@@ -29,51 +55,85 @@ func newAuthCmd(app *App) *cobra.Command {
 }
 
 func newAuthLoginCmd(app *App) *cobra.Command {
-	var email, password string
+	var noLaunchBrowser bool
+	var appURL string
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Authenticate and cache a session JWT",
-		Long:  "Logs in via POST /api/v1/auth/login, caches the JWT at ~/.optikk/config.json.",
+		Short: "Sign in via your browser (PKCE loopback or device code)",
+		Long: "Opens your browser to approve the CLI session via OAuth 2.0 PKCE loopback redirect " +
+			"(default) or RFC 8628 device authorization (--no-launch-browser or --agent).",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if (email == "" || password == "") && !allowPrompt(cmd, app) {
-				return clierr.New(clierr.Usage,
-					"missing required flags for non-interactive login: --email --password",
-					"pass both flags, or use the browser flow: optikk login")
-			}
-			apiBase, err := app.API()
-			if err != nil {
-				return err
-			}
-			client := apiclient.New(apiBase)
-			token, err := client.Login(cmd.Context(), email, password)
-			if err != nil {
-				return fmt.Errorf("login failed: %w", err)
-			}
-			if err := apiclient.SaveToken(apiBase, token); err != nil {
-				return err
-			}
-			doc := authDoc{Status: "authenticated", Email: email, API: apiBase, TokenPath: tokenPath}
-			return writeResult(cmd, app, doc, func(w io.Writer) {
-				_, _ = fmt.Fprintf(w, "✓ Authenticated as %s\n", email)
-				_, _ = fmt.Fprintf(w, "  API: %s\n", apiBase)
-				_, _ = fmt.Fprintf(w, "  Token cached at %s\n", tokenPath)
-			})
+			return runAuthLogin(cmd, app, noLaunchBrowser, appURL)
 		},
 	}
-	cmd.Flags().StringVar(&email, "email", "", "account email")
-	cmd.Flags().StringVar(&password, "password", "", "account password")
+	addLoginFlags(cmd, &noLaunchBrowser, &appURL)
 	return cmd
 }
 
-// tokenPath is where the session JWT is cached, as shown to users and agents.
-const tokenPath = "~/.optikk/config.json"
+func newAuthListCmd(app *App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List cached CLI accounts and contexts",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			names, contexts, current, err := apiclient.ListContexts()
+			if err != nil {
+				return err
+			}
+			docs := make([]authAccountDoc, 0, len(names))
+			for _, name := range names {
+				c := contexts[name]
+				docs = append(docs, authAccountDoc{
+					Context:          name,
+					Active:           name == current,
+					Email:            c.Email,
+					TenantID:         c.TenantID,
+					APIURL:           c.APIURL,
+					Authenticated:    hasSession(c),
+					RefreshExpiresAt: c.RefreshExpiresAt,
+				})
+			}
+			return writeResult(cmd, app, docs, func(w io.Writer) {
+				if len(docs) == 0 {
+					_, _ = fmt.Fprintln(w, "no accounts yet; run: optikk auth login")
+					return
+				}
+				_, _ = fmt.Fprintf(w, "%-2s %-12s %-26s %-8s %-28s %s\n", "", "CONTEXT", "EMAIL", "TENANT", "API_URL", "STATUS")
+				for _, d := range docs {
+					marker := ""
+					if d.Active {
+						marker = "*"
+					}
+					status := "signed out"
+					if d.Authenticated {
+						status = "active"
+					}
+					email := d.Email
+					if email == "" {
+						email = "-"
+					}
+					_, _ = fmt.Fprintf(w, "%-2s %-12s %-26s %-8d %-28s %s\n", marker, d.Context, email, d.TenantID, d.APIURL, status)
+				}
+			})
+		},
+	}
+}
 
-// authDoc is the machine-readable result of auth login/logout.
-type authDoc struct {
-	Status    string `json:"status"`
-	Email     string `json:"email,omitempty"`
-	API       string `json:"api,omitempty"`
-	TokenPath string `json:"token_path,omitempty"`
+func newAuthSwitchCmd(app *App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "switch <context>",
+		Short: "Switch the active account context",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := apiclient.UseContext(args[0]); err != nil {
+				return err
+			}
+			return writeResult(cmd, app, map[string]string{"status": "switched", "context": args[0]}, func(w io.Writer) {
+				_, _ = fmt.Fprintf(w, "✓ Switched to context %q\n", args[0])
+			})
+		},
+	}
 }
 
 func newAuthStatusCmd(app *App) *cobra.Command {
@@ -88,42 +148,65 @@ func newAuthStatusCmd(app *App) *cobra.Command {
 	}
 }
 
-func newAuthLogoutCmd(app *App) *cobra.Command {
+func newAuthPrintAccessTokenCmd(app *App) *cobra.Command {
 	return &cobra.Command{
-		Use:   "logout",
-		Short: "Clear cached authentication",
+		Use:   "print-access-token",
+		Short: "Print a valid (auto-refreshed) access token for the active context",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := apiclient.ClearToken(); err != nil {
+			if app.Cfg.Token != "" {
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), app.Cfg.Token)
 				return err
 			}
-			return writeResult(cmd, app, authDoc{Status: "logged_out"}, func(w io.Writer) {
-				_, _ = fmt.Fprintln(w, "✓ Logged out (token cleared)")
+			apiBase, err := app.API()
+			if err != nil {
+				return err
+			}
+			token, err := apiclient.EnsureAccessToken(cmd.Context(), apiBase)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), token)
+			return err
+		},
+	}
+}
+
+func newAuthLogoutCmd(app *App) *cobra.Command {
+	return &cobra.Command{
+		Use:     "logout",
+		Aliases: []string{"revoke"},
+		Short:   "Revoke the current CLI session and clear cached tokens",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, err := apiclient.CurrentContext()
+			if err != nil {
+				return err
+			}
+			revoked := true
+			if ctx.RefreshToken != "" {
+				apiBase, err := app.API()
+				if err != nil {
+					return err
+				}
+				if err := apiclient.New(apiBase).RevokeCLIToken(cmd.Context(), ctx.RefreshToken); err != nil {
+					revoked = false
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: failed to revoke session on server: %v\n", err)
+				}
+			}
+			if err := apiclient.ClearSession(); err != nil {
+				return err
+			}
+			status, msg := "logged_out", "✓ Logged out (session revoked and cleared)"
+			if !revoked {
+				status, msg = "cleared_locally", "✓ Logged out (cleared locally; server revoke failed)"
+			}
+			return writeResult(cmd, app, authDoc{Status: status}, func(w io.Writer) {
+				_, _ = fmt.Fprintln(w, msg)
 			})
 		},
 	}
 }
 
-// decodeJWTClaims decodes the payload of a JWT without verification.
-func decodeJWTClaims(token string) map[string]any {
-	parts := strings.Split(token, ".")
-	if len(parts) < 2 {
-		return nil
-	}
-	payload := parts[1]
-	// Add padding if needed.
-	switch len(payload) % 4 {
-	case 2:
-		payload += "=="
-	case 3:
-		payload += "="
-	}
-	b, err := base64.URLEncoding.DecodeString(payload)
-	if err != nil {
-		return nil
-	}
-	var claims map[string]any
-	if err := json.Unmarshal(b, &claims); err != nil {
-		return nil
-	}
-	return claims
+func hasSession(c apiclient.Context) bool {
+	return c.Token != "" || c.RefreshToken != ""
 }

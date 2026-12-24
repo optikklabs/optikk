@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/optikklabs/optikk/internal/apiclient"
-	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/clitime"
 	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
@@ -14,30 +13,30 @@ import (
 )
 
 // resolveClient builds a queryclient.Client from app config, resolving the
-// token from OPTIKK_TOKEN env or ~/.optikk/config.json.
-func resolveClient(app *App) (*queryclient.Client, error) {
+// token from OPTIKK_TOKEN env or ~/.optikk/config.json (auto-refreshing when needed).
+func resolveClient(cmd *cobra.Command, app *App) (*queryclient.Client, error) {
 	apiBase, err := app.API()
 	if err != nil {
 		return nil, err
 	}
-	token, err := resolveToken(app)
+	token, err := resolveToken(cmd, app)
 	if err != nil {
 		return nil, err
 	}
 	return queryclient.New(apiBase, token, app.Cfg.TenantID), nil
 }
 
-// resolveToken returns the session JWT from OPTIKK_TOKEN or the active context.
-func resolveToken(app *App) (string, error) {
+// resolveToken returns the session JWT from OPTIKK_TOKEN or the active context,
+// refreshing it automatically when expired or near expiry.
+func resolveToken(cmd *cobra.Command, app *App) (string, error) {
 	if app.Cfg.Token != "" {
 		return app.Cfg.Token, nil
 	}
-	ctx, err := apiclient.CurrentContext()
-	if err != nil || ctx.Token == "" {
-		return "", clierr.New(clierr.Auth, "not authenticated",
-			"run: optikk login (or set OPTIKK_TOKEN)")
+	apiBase, err := app.API()
+	if err != nil {
+		return "", err
 	}
-	return ctx.Token, nil
+	return apiclient.EnsureAccessToken(cmd.Context(), apiBase)
 }
 
 // resolveOutput returns an output.Writer for the current command.
@@ -77,7 +76,7 @@ func addRangeFlags(cmd *cobra.Command, from, to *string) {
 // setupRange resolves the client, output writer, and parsed time range for a
 // range-scoped data command in one call.
 func setupRange(cmd *cobra.Command, app *App, from, to string) (*queryclient.Client, *output.Writer, int64, int64, error) {
-	client, err := resolveClient(app)
+	client, err := resolveClient(cmd, app)
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}

@@ -174,7 +174,7 @@ func newConfigShowCmd(app *App) *cobra.Command {
 				return err
 			}
 			name, _ := apiclient.CurrentContextName()
-			doc := configShowDoc{Context: name, TenantID: ctx.TenantID, Authenticated: ctx.Token != ""}
+			doc := configShowDoc{Context: name, TenantID: ctx.TenantID, Authenticated: hasSession(ctx)}
 			// Report the effective API, but never fail: `config show` has to stay
 			// usable precisely when the stored URL is the thing that is wrong.
 			if apiBase, err := app.API(); err != nil {
@@ -221,7 +221,7 @@ func newConfigGetContextsCmd() *cobra.Command {
 					marker = "*"
 				}
 				c := contexts[name]
-				if _, err := fmt.Fprintf(w, "%-2s %-12s %-28s %-8d %t\n", marker, name, c.APIURL, c.TenantID, c.Token != ""); err != nil {
+				if _, err := fmt.Fprintf(w, "%-2s %-12s %-28s %-8d %t\n", marker, name, c.APIURL, c.TenantID, hasSession(c)); err != nil {
 					return err
 				}
 			}

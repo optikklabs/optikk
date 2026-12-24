@@ -5,20 +5,6 @@ import (
 	"fmt"
 )
 
-// Login authenticates and stores the returned JWT on the client.
-func (c *Client) Login(ctx context.Context, email, password string) (string, error) {
-	var data struct {
-		AccessToken string `json:"accessToken"`
-	}
-	err := c.do(ctx, "POST", "/v1/auth/login",
-		map[string]string{"email": email, "password": password}, &data)
-	if err != nil {
-		return "", err
-	}
-	c.token = data.AccessToken
-	return data.AccessToken, nil
-}
-
 // SignupRequest is the body for POST /v1/auth/signup.
 type SignupRequest struct {
 	Email         string `json:"email"`
@@ -63,21 +49,89 @@ func (c *Client) RevokeAPIKey(ctx context.Context) (Tenant, error) {
 	return t, err
 }
 
+// CLISession is the JSON session returned by /v1/auth/cli/* and /v1/auth/device/token.
+type CLISession struct {
+	AccessToken      string `json:"accessToken"`
+	ExpiresIn        int    `json:"expiresIn"`
+	RefreshToken     string `json:"refreshToken,omitempty"`
+	RefreshExpiresIn int    `json:"refreshExpiresIn,omitempty"`
+	User             struct {
+		ID    int64  `json:"id"`
+		Email string `json:"email"`
+		Name  string `json:"name"`
+	} `json:"user"`
+	Tenant struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"tenant"`
+}
+
+func (s CLISession) ToUpdate() SessionUpdate {
+	return SessionUpdate{
+		AccessToken:      s.AccessToken,
+		RefreshToken:     s.RefreshToken,
+		RefreshExpiresIn: s.RefreshExpiresIn,
+		Email:            s.User.Email,
+		TenantID:         s.Tenant.ID,
+	}
+}
+
+// ExchangeCLICode trades an OAuth PKCE authorization code for a CLI session.
+func (c *Client) ExchangeCLICode(ctx context.Context, code, codeVerifier, redirectURI string) (CLISession, error) {
+	var res CLISession
+	err := c.do(ctx, "POST", "/v1/auth/cli/token", map[string]string{
+		"code":         code,
+		"codeVerifier": codeVerifier,
+		"redirectUri":  redirectURI,
+	}, &res)
+	if err != nil {
+		return CLISession{}, err
+	}
+	if res.AccessToken == "" || res.RefreshToken == "" {
+		return CLISession{}, fmt.Errorf("token exchange response is missing session tokens")
+	}
+	return res, nil
+}
+
+// RefreshCLIToken rotates a CLI refresh token and returns a fresh session.
+func (c *Client) RefreshCLIToken(ctx context.Context, refreshToken string) (CLISession, error) {
+	var res CLISession
+	err := c.do(ctx, "POST", "/v1/auth/cli/refresh", map[string]string{
+		"refreshToken": refreshToken,
+	}, &res)
+	if err != nil {
+		return CLISession{}, err
+	}
+	if res.AccessToken == "" {
+		return CLISession{}, fmt.Errorf("refresh response is missing accessToken")
+	}
+	return res, nil
+}
+
+// RevokeCLIToken revokes a CLI refresh token family server-side.
+func (c *Client) RevokeCLIToken(ctx context.Context, refreshToken string) error {
+	return c.do(ctx, "POST", "/v1/auth/cli/revoke", map[string]string{
+		"refreshToken": refreshToken,
+	}, nil)
+}
+
 // DeviceCodeResult is the response of POST /v1/auth/device/code (RFC 8628).
 type DeviceCodeResult struct {
-	DeviceCode string `json:"deviceCode"`
-	UserCode   string `json:"userCode"`
-	Interval   int    `json:"interval"`
-	ExpiresIn  int    `json:"expiresIn"`
+	DeviceCode              string `json:"deviceCode"`
+	UserCode                string `json:"userCode"`
+	VerificationURI         string `json:"verificationUri"`
+	VerificationURIComplete string `json:"verificationUriComplete"`
+	Interval                int    `json:"interval"`
+	ExpiresIn               int    `json:"expiresIn"`
 }
 
 // StartDeviceAuth begins the browser-handoff login and returns the code pair.
-func (c *Client) StartDeviceAuth(ctx context.Context) (DeviceCodeResult, error) {
+func (c *Client) StartDeviceAuth(ctx context.Context, deviceName string) (DeviceCodeResult, error) {
 	var res DeviceCodeResult
-	if err := c.do(ctx, "POST", "/v1/auth/device/code", nil, &res); err != nil {
+	if err := c.do(ctx, "POST", "/v1/auth/device/code", map[string]string{"deviceName": deviceName}, &res); err != nil {
 		return DeviceCodeResult{}, err
 	}
-	if res.DeviceCode == "" || res.UserCode == "" || res.ExpiresIn <= 0 {
+	if res.DeviceCode == "" || res.UserCode == "" || res.VerificationURIComplete == "" || res.ExpiresIn <= 0 {
 		return DeviceCodeResult{}, fmt.Errorf("device authorization response is missing required fields")
 	}
 	return res, nil
@@ -86,10 +140,8 @@ func (c *Client) StartDeviceAuth(ctx context.Context) (DeviceCodeResult, error) 
 // DeviceTokenResult is the poll response; Status drives the CLI loop and
 // Session is populated only once Status == "complete".
 type DeviceTokenResult struct {
-	Status  string `json:"status"`
-	Session *struct {
-		AccessToken string `json:"accessToken"`
-	} `json:"session"`
+	Status  string      `json:"status"`
+	Session *CLISession `json:"session"`
 }
 
 // PollDeviceToken checks whether the user has approved the device code yet.

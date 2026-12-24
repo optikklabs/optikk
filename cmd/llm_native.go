@@ -242,7 +242,7 @@ func newConfirmedDeleteCmd(app *App, use, short, noun string, path func([]string
 		if err := requireConfirmation(yes, noun+" "+args[0]); err != nil {
 			return err
 		}
-		client, err := resolveClient(app)
+		client, err := resolveClient(cmd, app)
 		if err != nil {
 			return err
 		}
