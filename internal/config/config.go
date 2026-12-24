@@ -4,7 +4,6 @@ package config
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -52,12 +51,7 @@ func resolveConfigFile(file string) (string, error) {
 		}
 		return file, nil
 	}
-	candidates := []string{"optikk.yaml"}
-	if home, err := os.UserHomeDir(); err == nil {
-		candidates = append(candidates, filepath.Join(home, ".optikk", "config"))
-		candidates = append(candidates, filepath.Join(home, ".optikk", "optikk.yaml"))
-	}
-	for _, candidate := range candidates {
+	for _, candidate := range ConfigCandidates() {
 		if _, err := os.Stat(candidate); err == nil {
 			return candidate, nil
 		} else if !errors.Is(err, os.ErrNotExist) {

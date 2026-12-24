@@ -121,15 +121,14 @@ func TestEnsureAccessTokenSkipsDiskWriteOnGraceWindowResponse(t *testing.T) {
 	defer srv.Close()
 
 	expired := makeTestJWT(time.Now().Add(-1 * time.Minute))
-	if err := SaveSession("https://stale.example.com", SessionUpdate{
+	if err := SaveSession(srv.URL, SessionUpdate{
 		AccessToken:  expired,
 		RefreshToken: "rt-winner",
 	}); err != nil {
 		t.Fatalf("SaveSession: %v", err)
 	}
 
-	// Must hit srv.URL (caller-supplied apiBase), not stale entry.APIURL,
-	// and leave disk untouched when RefreshToken is omitted.
+	// Grace-window refresh with empty RefreshToken leaves disk untouched.
 	got, err := EnsureAccessToken(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("EnsureAccessToken: %v", err)
@@ -141,7 +140,12 @@ func TestEnsureAccessTokenSkipsDiskWriteOnGraceWindowResponse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CurrentContext: %v", err)
 	}
-	if ctx.RefreshToken != "rt-winner" || ctx.Token != expired || ctx.APIURL != "https://stale.example.com" {
+	if ctx.RefreshToken != "rt-winner" || ctx.Token != expired || ctx.APIURL != srv.URL {
 		t.Errorf("grace-window refresh unexpectedly modified disk: %+v", ctx)
+	}
+
+	// Different origin must be rejected without sending the refresh token.
+	if _, err := EnsureAccessToken(context.Background(), "https://attacker.example.com"); err == nil {
+		t.Fatal("expected error when session origin differs from requested apiBase")
 	}
 }

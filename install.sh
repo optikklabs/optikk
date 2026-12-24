@@ -4,12 +4,16 @@
 #   curl -fsSL https://optikk.in/install.sh | sh
 #
 # Environment overrides:
-#   OPTIKK_VERSION      install a specific version (e.g. "v0.3.1"); default: latest release
-#   OPTIKK_INSTALL_DIR  install directory; default: /usr/local/bin
+#   OPTIKK_VERSION        install a specific version (e.g. "v0.3.1"); default: latest release
+#   OPTIKK_INSTALL_DIR    install directory; default: /usr/local/bin
+#   OPTIKK_VERIFY_COSIGN  set to "required" to fail if cosign is not installed
 set -eu
 
 REPO="optikklabs/optikk"
 INSTALL_DIR="${OPTIKK_INSTALL_DIR:-/usr/local/bin}"
+VERIFY_COSIGN="${OPTIKK_VERIFY_COSIGN:-auto}"
+OIDC_ISSUER="https://token.actions.githubusercontent.com"
+IDENTITY_RE='^https://github\.com/optikklabs/optikk/\.github/workflows/release\.yml@refs/tags/v[0-9]'
 
 fail() {
   echo "error: $1" >&2
@@ -42,6 +46,7 @@ VERSION="${TAG#v}"
 
 ARCHIVE="optikk_${VERSION}_${OS}_${ARCH}.tar.gz"
 CHECKSUMS="optikk_${VERSION}_checksums.txt"
+BUNDLE="${CHECKSUMS}.sigstore.json"
 BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
 
 TMP_DIR=$(mktemp -d)
@@ -53,10 +58,22 @@ curl -fsSL -o "${TMP_DIR}/${ARCHIVE}" "${BASE_URL}/${ARCHIVE}" ||
 curl -fsSL -o "${TMP_DIR}/${CHECKSUMS}" "${BASE_URL}/${CHECKSUMS}" ||
   fail "download failed: ${BASE_URL}/${CHECKSUMS}"
 
-# The archive is authenticated by TLS: curl verifies GitHub's certificate above,
-# so the bytes are known to be GitHub's. The checksum below then catches a
-# corrupt or truncated transfer. It is not a second authenticity check —
-# checksums.txt comes from the same origin as the archive.
+# Verify Cosign keyless signature bundle when cosign is installed (fail closed).
+if command -v cosign >/dev/null 2>&1; then
+  curl -fsSL -o "${TMP_DIR}/${BUNDLE}" "${BASE_URL}/${BUNDLE}" ||
+    fail "signature bundle download failed: ${BASE_URL}/${BUNDLE}"
+  cosign verify-blob \
+    --bundle "${TMP_DIR}/${BUNDLE}" \
+    --certificate-oidc-issuer "${OIDC_ISSUER}" \
+    --certificate-identity-regexp "${IDENTITY_RE}" \
+    "${TMP_DIR}/${CHECKSUMS}" >/dev/null ||
+    fail "cosign signature verification failed for ${CHECKSUMS}"
+elif [ "$VERIFY_COSIGN" = "required" ]; then
+  fail "OPTIKK_VERIFY_COSIGN=required, but cosign is not installed"
+else
+  echo "warning: cosign not installed; skipping signature verification (SHA-256 check still enforced)" >&2
+fi
+
 if command -v sha256sum >/dev/null 2>&1; then
   SHA_CMD="sha256sum"
 elif command -v shasum >/dev/null 2>&1; then

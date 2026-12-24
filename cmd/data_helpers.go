@@ -13,7 +13,7 @@ import (
 )
 
 // resolveClient builds a queryclient.Client from app config, resolving the
-// token from OPTIKK_TOKEN env or ~/.optikk/config.json (auto-refreshing when needed).
+// token from OPTIKK_TOKEN env or the active CLI session (auto-refreshing when needed).
 func resolveClient(cmd *cobra.Command, app *App) (*queryclient.Client, error) {
 	apiBase, err := app.API()
 	if err != nil {
@@ -42,7 +42,11 @@ func resolveToken(cmd *cobra.Command, app *App) (string, error) {
 // resolveOutput returns an output.Writer for the current command.
 func resolveOutput(cmd *cobra.Command, app *App) *output.Writer {
 	format := output.Resolve(app.Cfg.Output, app.AgentMode)
-	return output.New(format, cmd.OutOrStdout())
+	ow := output.New(format, cmd.OutOrStdout())
+	ow.Err = cmd.ErrOrStderr()
+	ow.ColorMode = app.ColorMode
+	ow.Fields = app.Fields
+	return ow
 }
 
 // writeResult renders a typed result as JSON/YAML per the resolved format, or

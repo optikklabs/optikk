@@ -2,16 +2,22 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 
+	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/spf13/cobra"
 )
 
 func newCompletionCmd(root *cobra.Command) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "completion [bash|zsh|fish|powershell]",
-		Short: "Generate shell completion scripts",
-		Args:  cobra.ExactArgs(1),
+	return &cobra.Command{
+		Use:       "completion [bash|zsh|fish|powershell]",
+		Short:     "Generate shell completion scripts",
+		ValidArgs: []string{"bash", "zsh", "fish", "powershell"},
+		Args: func(cmd *cobra.Command, args []string) error {
+			if err := cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs)(cmd, args); err != nil {
+				return clierr.New(clierr.Usage, err.Error(), "choose one of: bash, zsh, fish, powershell")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch args[0] {
 			case "bash":
@@ -27,6 +33,4 @@ func newCompletionCmd(root *cobra.Command) *cobra.Command {
 			}
 		},
 	}
-	cmd.SetOut(os.Stdout)
-	return cmd
 }

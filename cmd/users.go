@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 
 	"github.com/optikklabs/optikk/internal/apiclient"
@@ -39,6 +40,7 @@ func newUsersCmd(app *App) *cobra.Command {
 
 func newUsersRoleCmd(app *App) *cobra.Command {
 	var role string
+	var isDryRun bool
 	cmd := &cobra.Command{Use: "set-role <id>", Short: "Change a tenant member's role", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := parsePositiveID(args[0])
 		if err != nil {
@@ -46,6 +48,9 @@ func newUsersRoleCmd(app *App) *cobra.Command {
 		}
 		if role != "admin" && role != "member" {
 			return clierr.New(clierr.Usage, "--role must be admin or member", "")
+		}
+		if isDryRun {
+			return dryRun(cmd, app, http.MethodPatch, fmt.Sprintf("/v1/users/%d/role", id), map[string]string{"role": role})
 		}
 		client, err := adminClient(cmd, app)
 		if err != nil {
@@ -58,16 +63,20 @@ func newUsersRoleCmd(app *App) *cobra.Command {
 		return resolveOutput(cmd, app).WriteJSON(user)
 	}}
 	cmd.Flags().StringVar(&role, "role", "", "new role: admin|member (required)")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
 	_ = cmd.MarkFlagRequired("role")
 	return cmd
 }
 
 func newUsersRemoveCmd(app *App) *cobra.Command {
-	var yes bool
+	var yes, isDryRun bool
 	cmd := &cobra.Command{Use: "remove <id>", Aliases: []string{"delete"}, Short: "Remove a tenant member", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := parsePositiveID(args[0])
 		if err != nil {
 			return err
+		}
+		if isDryRun {
+			return dryRun(cmd, app, http.MethodDelete, fmt.Sprintf("/v1/users/%d", id), nil)
 		}
 		if err := requireConfirmation(yes, "user "+args[0]); err != nil {
 			return err
@@ -83,6 +92,7 @@ func newUsersRemoveCmd(app *App) *cobra.Command {
 		return nil
 	}}
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm removal")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned delete without sending it")
 	return cmd
 }
 
@@ -100,6 +110,7 @@ type userDoc struct {
 
 func newUsersAddCmd(app *App) *cobra.Command {
 	var password, name, role string
+	var isDryRun bool
 	cmd := &cobra.Command{
 		Use:     "add <email>",
 		Aliases: []string{"create", "invite"},
@@ -108,13 +119,17 @@ func newUsersAddCmd(app *App) *cobra.Command {
 			"emails the user a set-password link, making this an invite.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := adminClient(cmd, app)
-			if err != nil {
-				return err
-			}
 			email := args[0]
 			if name == "" {
 				name = email
+			}
+			if isDryRun {
+				body := map[string]any{"email": email, "name": name, "role": role, "passwordSet": password != ""}
+				return dryRun(cmd, app, http.MethodPost, "/v1/users", body)
+			}
+			client, err := adminClient(cmd, app)
+			if err != nil {
+				return err
 			}
 			user, err := client.CreateUser(cmd.Context(), apiclient.CreateUserRequest{
 				Email: email, Name: name, Password: password, Role: role,
@@ -137,6 +152,7 @@ func newUsersAddCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&password, "password", "", "user password (omit to email a set-password link)")
 	cmd.Flags().StringVar(&name, "name", "", "user display name (default: email)")
 	cmd.Flags().StringVar(&role, "role", "", "user role: admin|member (default: member)")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
 	return cmd
 }
 

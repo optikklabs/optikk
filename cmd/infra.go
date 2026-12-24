@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"net/url"
 	"strings"
@@ -15,14 +14,12 @@ func newInfraCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "infra",
 		Short: "Inspect host, node, and pod infrastructure",
-		Long:  "Query the infrastructure API — hosts, Kubernetes nodes, pods, CPU, and memory.",
+		Long:  "Query the infrastructure API — hosts, Kubernetes nodes, pods, and CPU/memory averages.",
 	}
 	cmd.AddCommand(
 		newInfraHostsCmd(app),
 		newInfraNodesCmd(app),
 		newInfraPodsCmd(app),
-		newInfraCPUCmd(app),
-		newInfraMemoryCmd(app),
 		newInfraAverageCmd(app, "cpu-average", "Show average CPU utilization", "cpu"),
 		newInfraAverageCmd(app, "memory-average", "Show average memory utilization", "memory"),
 		newInfraRangeDetailCmd(app, "host <host>", "Show host metadata and health", "hosts", false),
@@ -130,71 +127,6 @@ func newInfraPodsCmd(app *App) *cobra.Command {
 	}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringVar(&host, "host", "", "filter pods to one host")
-	return cmd
-}
-
-func newInfraCPUCmd(app *App) *cobra.Command {
-	return newInstanceMetricCmd(app, "cpu", "Show per-instance CPU utilization", (*queryclient.Client).CPUByInstance)
-}
-
-func newInfraMemoryCmd(app *App) *cobra.Command {
-	var from, to, host, pod, container, service string
-	cmd := &cobra.Command{Use: "memory", Short: "Show per-instance memory utilization", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
-		if err != nil {
-			return err
-		}
-		params := rangeValues(startMs, endMs)
-		params.Set("serviceName", service)
-		if host != "" {
-			params.Set("host", host)
-		}
-		if pod != "" {
-			params.Set("pod", pod)
-		}
-		if container != "" {
-			params.Set("container", container)
-		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/infrastructure/memory/by-instance", params)
-		if err != nil {
-			return err
-		}
-		return out.WriteJSON(result)
-	}}
-	addRangeFlags(cmd, &from, &to)
-	cmd.Flags().StringVar(&service, "service", "", "service name (required)")
-	cmd.Flags().StringVar(&host, "host", "", "host filter")
-	cmd.Flags().StringVar(&pod, "pod", "", "pod filter")
-	cmd.Flags().StringVar(&container, "container", "", "container filter")
-	_ = cmd.MarkFlagRequired("service")
-	return cmd
-}
-
-func newInstanceMetricCmd(app *App, use, short string, fn func(*queryclient.Client, context.Context, int64, int64) ([]queryclient.InstanceMetric, error)) *cobra.Command {
-	var from, to string
-	cmd := &cobra.Command{
-		Use:   use,
-		Short: short,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
-			if err != nil {
-				return err
-			}
-			rows, err := fn(client, cmd.Context(), startMs, endMs)
-			if err != nil {
-				return err
-			}
-			headers := []string{"HOST", "POD", "CONTAINER", "SERVICE", "VALUE"}
-			return output.WriteItems(out, headers, rows, func(m queryclient.InstanceMetric) []string {
-				val := "-"
-				if m.Value != nil {
-					val = fmt.Sprintf("%.2f", *m.Value)
-				}
-				return []string{m.Host, m.Pod, m.Container, m.ServiceName, val}
-			})
-		},
-	}
-	addRangeFlags(cmd, &from, &to)
 	return cmd
 }
 

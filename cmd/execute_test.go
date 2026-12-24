@@ -27,10 +27,13 @@ func runCLI(t *testing.T, args ...string) (int, string) {
 	return clierr.ExitCode(err), out.String()
 }
 
-// isolateHome keeps the developer's real ~/.optikk out of every CLI test.
+// isolateHome keeps the developer's real config and OS keyring out of every CLI test.
 func isolateHome(t *testing.T) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+	t.Setenv("OPTIKK_NO_KEYRING", "1")
 }
 
 func TestExitCodesEndToEnd(t *testing.T) {

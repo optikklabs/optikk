@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // maxArchiveSize caps what we will buffer from a release download. The CLI
@@ -130,6 +131,25 @@ func permissionHint(dir string, err error) error {
 	return fmt.Errorf("no permission to write to %s.\n"+
 		"  Re-run with elevated privileges:\n"+
 		"    sudo optikk update", dir)
+}
+
+// IsHomebrewManaged reports whether exePath lives inside a Homebrew Cellar or
+// Caskroom prefix on macOS or Linux.
+func IsHomebrewManaged(exePath string) bool {
+	cleaned := filepath.ToSlash(filepath.Clean(exePath))
+	for _, marker := range []string{
+		"/opt/homebrew/Cellar/",
+		"/usr/local/Cellar/",
+		"/home/linuxbrew/.linuxbrew/Cellar/",
+		"/opt/homebrew/Caskroom/",
+		"/usr/local/Caskroom/",
+		"/home/linuxbrew/.linuxbrew/Caskroom/",
+	} {
+		if strings.Contains(cleaned, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // ExecutablePath returns the real path of the running binary, following any

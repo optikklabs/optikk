@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -82,4 +83,22 @@ func requireConfirmation(yes bool, noun string) error {
 		return nil
 	}
 	return clierr.New(clierr.Usage, "refusing to delete "+noun+" without confirmation", "re-run with --yes")
+}
+
+// dryRun prints the planned mutating request without issuing any network call.
+func dryRun(cmd *cobra.Command, app *App, method, path string, body any) error {
+	doc := map[string]any{
+		"dry_run": true,
+		"method":  method,
+		"path":    path,
+	}
+	if body != nil {
+		doc["body"] = body
+	}
+	ow := resolveOutput(cmd, app)
+	if ow.Format == output.FormatJSON || ow.Format == output.FormatYAML {
+		return writeResult(cmd, app, doc, func(io.Writer) {})
+	}
+	_, err := fmt.Fprintf(cmd.ErrOrStderr(), "[dry-run] %s %s\n", method, path)
+	return err
 }

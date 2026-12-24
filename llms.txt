@@ -15,8 +15,9 @@ Install the CLI, then follow the agent guide:
 
 - Agent guide: https://optikk.in/agents.md
 - Machine-readable command tree: `optikk agent schema`
-- Always pass `--agent`: JSON on stdout, a JSON error envelope on stderr,
-  taxonomized exit codes (0 ok · 2 usage · 3 auth · 4 network · 5 api).
+- Always pass `--agent`: JSON on stdout, status/errors on stderr,
+  taxonomized exit codes (0 ok · 1 error · 2 usage · 3 auth · 4 network · 5 api · 10 update available).
+- Use `--fields a,b` to project JSON/YAML output and `--dry-run` on mutating commands before applying changes.
 - Signup requires the human's explicit consent to https://optikk.in/terms —
   agents must ask before passing `--accept-terms`.
 

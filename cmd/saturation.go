@@ -22,7 +22,6 @@ func newSaturationCmd(app *App) *cobra.Command {
 		newSaturationDBSystemsCmd(app),
 		newSaturationFilteredCmd(app, "db-latency", "Show database latency by system", "/v1/saturation/database/latency/by-system"),
 		newSaturationJSONCmd(app, "db-slow-queries", "Show slow-query patterns", (*queryclient.Client).DBSlowQueries),
-		newSaturationFilteredCmd(app, "db-ops", "Show database operation volume by system", "/v1/saturation/database/ops/by-system"),
 		newKafkaReadCmd(app, "kafka-topology", "Show the Kafka producer/consumer topology", "/v1/saturation/kafka/topology", "services"),
 		newKafkaReadCmd(app, "kafka-throughput", "Show per-topic Kafka throughput", "/v1/saturation/kafka/topics/throughput", "topic"),
 		newKafkaReadCmd(app, "kafka-groups", "Show consumer-group partitions and lag", "/v1/saturation/kafka/groups/partitions", "group"),

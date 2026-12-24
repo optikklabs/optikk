@@ -47,15 +47,6 @@ type FleetPod struct {
 	LastSeen     string   `json:"lastSeen"`
 }
 
-// InstanceMetric mirrors the CPU/memory by-instance response rows.
-type InstanceMetric struct {
-	Host        string   `json:"host"`
-	Pod         string   `json:"pod"`
-	Container   string   `json:"container"`
-	ServiceName string   `json:"serviceName"`
-	Value       *float64 `json:"value"`
-}
-
 // ListHosts returns host-level saturation and RED metrics.
 func (c *Client) ListHosts(ctx context.Context, startMs, endMs int64, service string) ([]Host, error) {
 	params := rangeParams(startMs, endMs)
@@ -88,16 +79,6 @@ func (c *Client) ListFleetPods(ctx context.Context, startMs, endMs int64, host s
 	}
 	path := "/v1/infrastructure/fleet/pods?" + params.Encode()
 	var resp []FleetPod
-	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
-		return nil, err
-	}
-	return resp, nil
-}
-
-// CPUByInstance returns per-instance CPU utilization.
-func (c *Client) CPUByInstance(ctx context.Context, startMs, endMs int64) ([]InstanceMetric, error) {
-	path := fmt.Sprintf("/v1/infrastructure/cpu/by-instance?startTime=%d&endTime=%d", startMs, endMs)
-	var resp []InstanceMetric
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}

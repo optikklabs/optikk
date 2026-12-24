@@ -19,7 +19,11 @@ If `optikk` is not installed yet:
 - Never parse table output or human prose; branch on exit codes and JSON.
 - Exit codes: 0 = success · 1 = error · 2 = usage: bad or missing flags · 3 = auth: run optikk auth login (or set OPTIKK_TOKEN) · 4 = network: API unreachable · 5 = api: server rejected the request (see api_code)
 - Destructive commands (`dashboards delete`, `monitors delete`, `keys revoke`,
-  `update`) always require `--yes`; agent mode never auto-confirms.
+  `update`) always require `--yes`; agent mode never auto-confirms. Use
+  `--dry-run` on mutating commands to preview `{dry_run, method, path, body}`
+  without sending the request, and `--fields a,b` to project JSON/YAML output.
+- Color obeys `--color=auto|always|never`, `NO_COLOR`, `FORCE_COLOR`, and `TERM=dumb`.
+- Session tokens live in the OS keyring (`OPTIKK_NO_KEYRING=1` for headless file fallback) with metadata at `$XDG_CONFIG_HOME/optikk/config.json` (or legacy `~/.optikk/config.json`).
 - The full machine-readable command tree: `optikk agent schema`.
 
 ## Authentication

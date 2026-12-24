@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -39,6 +40,13 @@ func EnsureAccessToken(ctx context.Context, apiBase string) (string, error) {
 	entry, err := LoadSession()
 	if err != nil {
 		return "", clierr.New(clierr.Auth, "not authenticated", "run: optikk auth login (or set OPTIKK_TOKEN)")
+	}
+	if entry.APIURL != "" && !sameOrigin(entry.APIURL, apiBase) {
+		return "", clierr.New(
+			clierr.Auth,
+			fmt.Sprintf("cached session is for %s, not %s", entry.APIURL, apiBase),
+			"run: optikk auth login (or switch context with optikk auth switch)",
+		)
 	}
 	if tokenUsable(entry.Token) {
 		return entry.Token, nil
@@ -80,6 +88,15 @@ func DecodeJWTClaims(token string) map[string]any {
 		return nil
 	}
 	return claims
+}
+
+func sameOrigin(a, b string) bool {
+	ua, errA := url.Parse(strings.TrimRight(a, "/"))
+	ub, errB := url.Parse(strings.TrimRight(b, "/"))
+	if errA != nil || errB != nil || ua.Host == "" || ub.Host == "" {
+		return strings.EqualFold(strings.TrimRight(a, "/"), strings.TrimRight(b, "/"))
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host)
 }
 
 func tokenUsable(jwt string) bool {

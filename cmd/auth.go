@@ -3,13 +3,14 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"net/http"
 
 	"github.com/optikklabs/optikk/internal/apiclient"
 	"github.com/spf13/cobra"
 )
 
-// tokenPath is where CLI sessions and contexts are stored.
-const tokenPath = "~/.optikk/config.json"
+// tokenPath is where CLI session metadata and contexts are stored.
+const tokenPath = "~/.config/optikk/config.json"
 
 type authDoc struct {
 	Status    string `json:"status"`
@@ -216,7 +217,11 @@ func hasSession(c apiclient.Context) bool {
 }
 
 func newAuthApproveDeviceCmd(app *App) *cobra.Command {
-	return &cobra.Command{Use: "approve-device <user-code>", Short: "Approve a pending device login", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	var isDryRun bool
+	cmd := &cobra.Command{Use: "approve-device <user-code>", Short: "Approve a pending device login", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if isDryRun {
+			return dryRun(cmd, app, http.MethodPost, "/v1/auth/device/approve", map[string]string{"userCode": args[0]})
+		}
 		client, err := adminClient(cmd, app)
 		if err != nil {
 			return err
@@ -226,6 +231,8 @@ func newAuthApproveDeviceCmd(app *App) *cobra.Command {
 		}
 		return writeResult(cmd, app, map[string]string{"status": "approved", "userCode": args[0]}, func(w io.Writer) { _, _ = fmt.Fprintln(w, "Device login approved.") })
 	}}
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
+	return cmd
 }
 
 func publicAPIClient(app *App) (*apiclient.Client, string, error) {
@@ -274,7 +281,11 @@ func newAuthResetPasswordCmd(app *App) *cobra.Command {
 
 func newAuthChangePasswordCmd(app *App) *cobra.Command {
 	var currentPassword, newPassword string
+	var isDryRun bool
 	cmd := &cobra.Command{Use: "change-password", Short: "Change the authenticated user's password", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if isDryRun {
+			return dryRun(cmd, app, http.MethodPost, "/v1/auth/change-password", map[string]bool{"currentPasswordSet": currentPassword != "", "newPasswordSet": newPassword != ""})
+		}
 		client, err := adminClient(cmd, app)
 		if err != nil {
 			return err
@@ -286,6 +297,7 @@ func newAuthChangePasswordCmd(app *App) *cobra.Command {
 	}}
 	cmd.Flags().StringVar(&currentPassword, "current-password", "", "current password (required)")
 	cmd.Flags().StringVar(&newPassword, "new-password", "", "new password (required)")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
 	_ = cmd.MarkFlagRequired("current-password")
 	_ = cmd.MarkFlagRequired("new-password")
 	return cmd

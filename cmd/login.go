@@ -84,7 +84,7 @@ func loginWithLoopback(cmd *cobra.Command, client *apiclient.Client, appURL stri
 	}
 	authURL := oauthloopback.AuthorizeURL(appURL, srv.RedirectURI, state, pkce.Challenge, apiclient.DeviceName())
 
-	w := cmd.OutOrStdout()
+	w := cmd.ErrOrStderr()
 	_, _ = fmt.Fprintf(w, "Opening your browser to sign in:\n\n    %s\n\n", authURL)
 	browser.Open(authURL)
 	_, _ = fmt.Fprintln(w, "Waiting for approval…")

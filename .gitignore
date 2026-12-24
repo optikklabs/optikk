@@ -4,6 +4,7 @@
 
 # goreleaser output
 /dist/
+/completions/
 
 # Local CLI state cache
 .optikk/

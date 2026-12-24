@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 
 	"github.com/optikklabs/optikk/internal/endpoint"
@@ -99,26 +100,30 @@ func newDashboardsGetCmd(app *App) *cobra.Command {
 func newDashboardsCreateCmd(app *App) *cobra.Command {
 	var name, description, icon, iconColor string
 	var tags []string
-	var favorite bool
+	var favorite, isDryRun bool
 
 	cmd := &cobra.Command{
 		Use:     "create",
 		Short:   "Create a new dashboard page",
 		Example: `  optikk dashboards create --name "API Overview" --tags api,production`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(cmd, app)
-			if err != nil {
-				return err
-			}
-			out := resolveOutput(cmd, app)
-			page, err := client.CreateDashboard(cmd.Context(), queryclient.CreatePageRequest{
+			req := queryclient.CreatePageRequest{
 				Name:        name,
 				Description: description,
 				Icon:        icon,
 				IconColor:   iconColor,
 				Tags:        tags,
 				IsFavorite:  favorite,
-			})
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodPost, "/v1/dashboard-pages", req)
+			}
+			client, err := resolveClient(cmd, app)
+			if err != nil {
+				return err
+			}
+			out := resolveOutput(cmd, app)
+			page, err := client.CreateDashboard(cmd.Context(), req)
 			if err != nil {
 				return err
 			}
@@ -133,6 +138,7 @@ func newDashboardsCreateCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&iconColor, "icon-color", "", "dashboard icon color")
 	cmd.Flags().StringSliceVar(&tags, "tags", nil, "dashboard tags")
 	cmd.Flags().BoolVar(&favorite, "favorite", false, "mark as favorite")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
 }
@@ -140,30 +146,34 @@ func newDashboardsCreateCmd(app *App) *cobra.Command {
 func newDashboardsUpdateCmd(app *App) *cobra.Command {
 	var name, description, icon, iconColor string
 	var tags []string
-	var favorite bool
+	var favorite, isDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "update <id>",
 		Short: "Update a dashboard page",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := resolveClient(cmd, app)
-			if err != nil {
-				return err
-			}
-			out := resolveOutput(cmd, app)
 			id, err := parsePositiveID(args[0])
 			if err != nil {
 				return err
 			}
-			page, err := client.UpdateDashboard(cmd.Context(), id, queryclient.CreatePageRequest{
+			req := queryclient.CreatePageRequest{
 				Name:        name,
 				Description: description,
 				Icon:        icon,
 				IconColor:   iconColor,
 				Tags:        tags,
 				IsFavorite:  favorite,
-			})
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodPut, fmt.Sprintf("/v1/dashboard-pages/%d", id), req)
+			}
+			client, err := resolveClient(cmd, app)
+			if err != nil {
+				return err
+			}
+			out := resolveOutput(cmd, app)
+			page, err := client.UpdateDashboard(cmd.Context(), id, req)
 			if err != nil {
 				return err
 			}
@@ -178,11 +188,12 @@ func newDashboardsUpdateCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&iconColor, "icon-color", "", "new icon color")
 	cmd.Flags().StringSliceVar(&tags, "tags", nil, "new tags")
 	cmd.Flags().BoolVar(&favorite, "favorite", false, "mark as favorite")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
 	return cmd
 }
 
 func newDashboardsDeleteCmd(app *App) *cobra.Command {
-	var yes bool
+	var yes, isDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete <id>",
@@ -192,6 +203,9 @@ func newDashboardsDeleteCmd(app *App) *cobra.Command {
 			id, err := parsePositiveID(args[0])
 			if err != nil {
 				return err
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodDelete, fmt.Sprintf("/v1/dashboard-pages/%d", id), nil)
 			}
 			if err := requireConfirmation(yes, fmt.Sprintf("dashboard %d", id)); err != nil {
 				return err
@@ -210,6 +224,7 @@ func newDashboardsDeleteCmd(app *App) *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm deletion")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned delete without sending it")
 	return cmd
 }
 
@@ -242,7 +257,7 @@ func newDashboardsExportCmd(app *App) *cobra.Command {
 				if err := os.WriteFile(outputFile, data, 0o644); err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Exported dashboard %d to %s\n", id, outputFile)
+				_, err = fmt.Fprintf(cmd.ErrOrStderr(), "✓ Exported dashboard %d to %s\n", id, outputFile)
 				return err
 			}
 			_, err = cmd.OutOrStdout().Write(append(data, '\n'))
@@ -256,6 +271,7 @@ func newDashboardsExportCmd(app *App) *cobra.Command {
 
 func newDashboardsImportCmd(app *App) *cobra.Command {
 	var file, name string
+	var isDryRun bool
 
 	cmd := &cobra.Command{
 		Use:     "import",
@@ -269,6 +285,9 @@ func newDashboardsImportCmd(app *App) *cobra.Command {
 			var export queryclient.DashboardExport
 			if err := json.Unmarshal(data, &export); err != nil {
 				return fmt.Errorf("parsing import file: %w", err)
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodPost, "/v1/dashboard-pages", map[string]any{"export": export, "name": name})
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
@@ -286,6 +305,7 @@ func newDashboardsImportCmd(app *App) *cobra.Command {
 
 	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON file to import (required)")
 	cmd.Flags().StringVar(&name, "name", "", "override dashboard name")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "validate import file and print the planned request without sending it")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }

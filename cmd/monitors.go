@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
@@ -119,6 +120,7 @@ func newMonitorsGetCmd(app *App) *cobra.Command {
 
 func newMonitorsCreateCmd(app *App) *cobra.Command {
 	var file string
+	var isDryRun bool
 
 	cmd := &cobra.Command{
 		Use:     "create",
@@ -128,6 +130,9 @@ func newMonitorsCreateCmd(app *App) *cobra.Command {
 			data, err := os.ReadFile(file)
 			if err != nil {
 				return fmt.Errorf("reading file: %w", err)
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodPost, "/v1/monitors", json.RawMessage(data))
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
@@ -144,12 +149,14 @@ func newMonitorsCreateCmd(app *App) *cobra.Command {
 	}
 
 	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON file with monitor definition (required)")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "validate input and print the planned request without sending it")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }
 
 func newMonitorsUpdateCmd(app *App) *cobra.Command {
 	var file string
+	var isDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "update <id>",
@@ -160,15 +167,18 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("reading file: %w", err)
 			}
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodPut, fmt.Sprintf("/v1/monitors/%d", id), json.RawMessage(data))
+			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id, err := parsePositiveID(args[0])
-			if err != nil {
-				return err
-			}
 			mon, err := client.UpdateMonitor(cmd.Context(), id, json.RawMessage(data))
 			if err != nil {
 				return err
@@ -179,12 +189,13 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 	}
 
 	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON file with monitor definition (required)")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "validate input and print the planned request without sending it")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }
 
 func newMonitorsDeleteCmd(app *App) *cobra.Command {
-	var yes bool
+	var yes, isDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete <id>",
@@ -194,6 +205,9 @@ func newMonitorsDeleteCmd(app *App) *cobra.Command {
 			id, err := parsePositiveID(args[0])
 			if err != nil {
 				return err
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodDelete, fmt.Sprintf("/v1/monitors/%d", id), nil)
 			}
 			if err := requireConfirmation(yes, fmt.Sprintf("monitor %d", id)); err != nil {
 				return err
@@ -212,11 +226,13 @@ func newMonitorsDeleteCmd(app *App) *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm deletion")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned delete without sending it")
 	return cmd
 }
 
 func newMonitorsMuteCmd(app *App) *cobra.Command {
 	var duration string
+	var isDryRun bool
 
 	cmd := &cobra.Command{
 		Use:     "mute <id>",
@@ -232,16 +248,19 @@ func newMonitorsMuteCmd(app *App) *cobra.Command {
 			if durationSec <= 0 {
 				return clierr.New(clierr.Usage, "--duration must be at least 1s", "")
 			}
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodPost, fmt.Sprintf("/v1/monitors/%d/mute", id), map[string]int{"durationSec": durationSec})
+			}
 
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id, err := parsePositiveID(args[0])
-			if err != nil {
-				return err
-			}
 			if err := client.MuteMonitor(cmd.Context(), id, durationSec); err != nil {
 				return err
 			}
@@ -251,24 +270,29 @@ func newMonitorsMuteCmd(app *App) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&duration, "duration", "1h", "mute duration (1h, 30m, etc.)")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
 	return cmd
 }
 
 func newMonitorsUnmuteCmd(app *App) *cobra.Command {
-	return &cobra.Command{
+	var isDryRun bool
+	cmd := &cobra.Command{
 		Use:   "unmute <id>",
 		Short: "Unmute a monitor",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodPost, fmt.Sprintf("/v1/monitors/%d/unmute", id), nil)
+			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id, err := parsePositiveID(args[0])
-			if err != nil {
-				return err
-			}
 			if err := client.UnmuteMonitor(cmd.Context(), id); err != nil {
 				return err
 			}
@@ -276,23 +300,29 @@ func newMonitorsUnmuteCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
+	return cmd
 }
 
 func newMonitorsAckCmd(app *App) *cobra.Command {
-	return &cobra.Command{
+	var isDryRun bool
+	cmd := &cobra.Command{
 		Use:   "ack <id>",
 		Short: "Acknowledge a triggered monitor",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodPost, fmt.Sprintf("/v1/monitors/%d/ack", id), nil)
+			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id, err := parsePositiveID(args[0])
-			if err != nil {
-				return err
-			}
 			if err := client.AckMonitor(cmd.Context(), id); err != nil {
 				return err
 			}
@@ -300,23 +330,29 @@ func newMonitorsAckCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
+	return cmd
 }
 
 func newMonitorsTestCmd(app *App) *cobra.Command {
-	return &cobra.Command{
+	var isDryRun bool
+	cmd := &cobra.Command{
 		Use:   "test <id>",
 		Short: "Run a test evaluation of a monitor",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
+			if isDryRun {
+				return dryRun(cmd, app, http.MethodPost, fmt.Sprintf("/v1/monitors/%d/test", id), nil)
+			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			id, err := parsePositiveID(args[0])
-			if err != nil {
-				return err
-			}
 			result, err := client.TestMonitor(cmd.Context(), id)
 			if err != nil {
 				return err
@@ -324,6 +360,8 @@ func newMonitorsTestCmd(app *App) *cobra.Command {
 			return out.WriteJSON(result)
 		},
 	}
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
+	return cmd
 }
 
 func newMonitorEventsCmd(app *App) *cobra.Command {

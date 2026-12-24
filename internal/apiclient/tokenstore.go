@@ -2,12 +2,19 @@ package apiclient
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
+
+	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/internal/config"
+	"github.com/zalando/go-keyring"
 )
 
 // Context is one named CLI profile: API target, identity metadata, and session tokens.
@@ -15,6 +22,7 @@ type Context struct {
 	APIURL           string `json:"api_url"`
 	TenantID         int64  `json:"team_id,omitempty"`
 	Email            string `json:"email,omitempty"`
+	Storage          string `json:"storage,omitempty"`
 	Token            string `json:"token,omitempty"`
 	RefreshToken     string `json:"refresh_token,omitempty"`
 	RefreshExpiresAt string `json:"refresh_expires_at,omitempty"`
@@ -29,28 +37,104 @@ type SessionUpdate struct {
 	TenantID         int64
 }
 
-// cliConfig is the single on-disk CLI config and session store at ~/.optikk/config.json.
+// cliConfig is the on-disk CLI config and session metadata store (XDG or legacy ~/.optikk).
 type cliConfig struct {
 	CurrentContext string             `json:"current_context"`
 	Contexts       map[string]Context `json:"contexts"`
 }
 
-const defaultContextName = "default"
+type secretPayload struct {
+	Token        string `json:"token,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+}
 
-func optikkDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
+type secretStore interface {
+	Get(service, account string) (string, error)
+	Set(service, account, value string) error
+	Delete(service, account string) error
+}
+
+type osKeyring struct{}
+
+func (osKeyring) Get(service, account string) (string, error) {
+	return keyring.Get(service, account)
+}
+func (osKeyring) Set(service, account, value string) error {
+	return keyring.Set(service, account, value)
+}
+func (osKeyring) Delete(service, account string) error {
+	return keyring.Delete(service, account)
+}
+
+const (
+	defaultContextName = "default"
+	keyringService     = "optikk-cli"
+	storageKeyring     = "keyring"
+)
+
+var (
+	secrets         secretStore = osKeyring{}
+	keyringWarnOnce sync.Once
+)
+
+func keyringAccount(contextName string) string {
+	return "context:" + contextName
+}
+
+func keyringDisabled() bool {
+	v := strings.TrimSpace(os.Getenv("OPTIKK_NO_KEYRING"))
+	if v == "" {
+		return false
 	}
-	return filepath.Join(home, ".optikk"), nil
+	b, err := strconv.ParseBool(v)
+	return err == nil && b
+}
+
+func storeSecrets(contextName, token, refreshToken string) error {
+	data, err := json.Marshal(secretPayload{Token: token, RefreshToken: refreshToken})
+	if err != nil {
+		return err
+	}
+	err = secrets.Set(keyringService, keyringAccount(contextName), string(data))
+	if errors.Is(err, keyring.ErrSetDataTooBig) && refreshToken != "" {
+		// Fall back to storing only the compact refresh token when a large JWT
+		// exceeds platform keyring item limits (e.g. macOS security -i 4095B line cap).
+		data, err = json.Marshal(secretPayload{RefreshToken: refreshToken})
+		if err != nil {
+			return err
+		}
+		err = secrets.Set(keyringService, keyringAccount(contextName), string(data))
+	}
+	return err
+}
+
+func loadSecrets(contextName string) (secretPayload, error) {
+	raw, err := secrets.Get(keyringService, keyringAccount(contextName))
+	if err != nil {
+		return secretPayload{}, err
+	}
+	var payload secretPayload
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return secretPayload{}, fmt.Errorf("decode keyring session: %w", err)
+	}
+	return payload, nil
+}
+
+func deleteSecrets(contextName string) {
+	if keyringDisabled() {
+		return
+	}
+	_ = secrets.Delete(keyringService, keyringAccount(contextName))
+}
+
+func warnKeyringFallback(err error, path string) {
+	keyringWarnOnce.Do(func() {
+		_, _ = fmt.Fprintf(os.Stderr, "warning: OS keyring unavailable (%v); storing session in %s (mode 0600)\n", err, path)
+	})
 }
 
 func configPath() (string, error) {
-	dir, err := optikkDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "config.json"), nil
+	return config.SessionPath()
 }
 
 func loadConfig() (cliConfig, error) {
@@ -122,6 +206,9 @@ func currentName(cfg cliConfig) string {
 }
 
 // SaveSession replaces tokens and identity metadata under the current context.
+// Secrets go to the OS keyring unless OPTIKK_NO_KEYRING=1; if a context was
+// previously stored in the keyring and the keyring is unavailable, SaveSession
+// refuses to downgrade silently to plaintext.
 func SaveSession(apiBase string, s SessionUpdate) error {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -130,14 +217,40 @@ func SaveSession(apiBase string, s SessionUpdate) error {
 	name := currentName(cfg)
 	entry := cfg.Contexts[name]
 	entry.APIURL = apiBase
-	entry.Token = s.AccessToken
-	entry.RefreshToken = s.RefreshToken
 	entry.RefreshExpiresAt = ""
 	if s.RefreshToken != "" && s.RefreshExpiresIn > 0 {
 		entry.RefreshExpiresAt = time.Now().UTC().Add(time.Duration(s.RefreshExpiresIn) * time.Second).Format(time.RFC3339)
 	}
 	entry.Email = s.Email
 	entry.TenantID = s.TenantID
+
+	if s.AccessToken == "" && s.RefreshToken == "" {
+		deleteSecrets(name)
+		entry.Storage = ""
+		entry.Token = ""
+		entry.RefreshToken = ""
+	} else if keyringDisabled() {
+		entry.Storage = ""
+		entry.Token = s.AccessToken
+		entry.RefreshToken = s.RefreshToken
+	} else if err := storeSecrets(name, s.AccessToken, s.RefreshToken); err == nil {
+		entry.Storage = storageKeyring
+		entry.Token = ""
+		entry.RefreshToken = ""
+	} else if entry.Storage == storageKeyring {
+		return clierr.New(
+			clierr.Auth,
+			"OS keyring unavailable: "+err.Error(),
+			"unlock your keyring, or set OPTIKK_NO_KEYRING=1 to store credentials in config.json",
+		)
+	} else {
+		path, _ := configPath()
+		warnKeyringFallback(err, path)
+		entry.Storage = ""
+		entry.Token = s.AccessToken
+		entry.RefreshToken = s.RefreshToken
+	}
+
 	cfg.Contexts[name] = entry
 	cfg.CurrentContext = name
 	return saveConfig(cfg)
@@ -149,9 +262,43 @@ func LoadSession() (Context, error) {
 	if err != nil {
 		return Context{}, err
 	}
-	entry := cfg.Contexts[currentName(cfg)]
+	name := currentName(cfg)
+	entry := cfg.Contexts[name]
+	if entry.Storage == storageKeyring {
+		if keyringDisabled() {
+			return Context{}, clierr.New(clierr.Auth, "session is stored in OS keyring, but OPTIKK_NO_KEYRING is set", "unset OPTIKK_NO_KEYRING or run: optikk auth login")
+		}
+		payload, err := loadSecrets(name)
+		if errors.Is(err, keyring.ErrNotFound) {
+			return Context{}, fmt.Errorf("no cached session; run: optikk auth login")
+		}
+		if err != nil {
+			return Context{}, clierr.New(
+				clierr.Auth,
+				"OS keyring unavailable: "+err.Error(),
+				"unlock your keyring, or re-authenticate with OPTIKK_NO_KEYRING=1",
+			)
+		}
+		entry.Token = payload.Token
+		entry.RefreshToken = payload.RefreshToken
+		if entry.Token == "" && entry.RefreshToken == "" {
+			return Context{}, fmt.Errorf("no cached session; run: optikk auth login")
+		}
+		return entry, nil
+	}
 	if entry.Token == "" && entry.RefreshToken == "" {
 		return Context{}, fmt.Errorf("no cached session; run: optikk auth login")
+	}
+	// Migrate legacy plaintext tokens into the OS keyring when available.
+	if !keyringDisabled() {
+		if err := storeSecrets(name, entry.Token, entry.RefreshToken); err == nil {
+			migrated := entry
+			migrated.Storage = storageKeyring
+			migrated.Token = ""
+			migrated.RefreshToken = ""
+			cfg.Contexts[name] = migrated
+			_ = saveConfig(cfg)
+		}
 	}
 	return entry, nil
 }
@@ -167,6 +314,10 @@ func ClearSession() error {
 	if !ok {
 		return nil
 	}
+	if entry.Storage == storageKeyring {
+		deleteSecrets(name)
+	}
+	entry.Storage = ""
 	entry.Token = ""
 	entry.RefreshToken = ""
 	entry.RefreshExpiresAt = ""
@@ -238,14 +389,18 @@ func UnsetContextValue(name, key string) error {
 	}
 }
 
-// DeleteContext removes a context.
+// DeleteContext removes a context and any keyring entry stored for it.
 func DeleteContext(name string) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-	if _, ok := cfg.Contexts[name]; !ok {
+	entry, ok := cfg.Contexts[name]
+	if !ok {
 		return fmt.Errorf("no such context %q", name)
+	}
+	if entry.Storage == storageKeyring {
+		deleteSecrets(name)
 	}
 	delete(cfg.Contexts, name)
 	if cfg.CurrentContext == name {

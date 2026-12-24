@@ -5,6 +5,7 @@ import (
 	"github.com/optikklabs/optikk/internal/apiclient"
 	"github.com/optikklabs/optikk/internal/config"
 	"github.com/optikklabs/optikk/internal/endpoint"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/spf13/cobra"
 )
 
@@ -21,6 +22,8 @@ type App struct {
 
 	// Data-CLI state (populated from persistent flags).
 	AgentMode bool
+	ColorMode string
+	Fields    []string
 }
 
 // API returns the API base URL, or the reason it is unusable.
@@ -44,6 +47,8 @@ type rootFlags struct {
 	apiURL    string
 	tenantID  int64
 	output    string
+	colorMode string
+	fields    []string
 	agentMode bool
 }
 
@@ -76,13 +81,15 @@ func newRootCmd(app *App) *cobra.Command {
 	}
 
 	pf := root.PersistentFlags()
-	pf.StringVar(&f.configFile, "config", "", "config file (default: ./optikk.yaml or ~/.optikk/config)")
+	pf.StringVar(&f.configFile, "config", "", "config file (default: ~/.config/optikk/config or ~/.optikk/config)")
 	pf.BoolVarP(&f.verbose, "verbose", "v", false, "verbose output")
 
 	// Data-CLI persistent flags (Datadog Pup-style).
 	pf.StringVar(&f.apiURL, "api-url", "", "query API base URL, https only (OPTIKK_API_URL, default "+endpoint.APIURL+")")
 	pf.Int64Var(&f.tenantID, "tenant-id", 0, "tenant context for X-Tenant-Id header (OPTIKK_TENANT_ID)")
 	pf.StringVarP(&f.output, "output", "o", "", "output format: table|json|yaml (auto-detected from TTY)")
+	pf.StringVar(&f.colorMode, "color", output.ColorAuto, "color output: auto|always|never (respects NO_COLOR, FORCE_COLOR, TERM=dumb)")
+	pf.StringSliceVar(&f.fields, "fields", nil, "comma-separated JSON/YAML fields to include (supports dot paths)")
 	pf.BoolVar(&f.agentMode, "agent", false, "agent mode: JSON output, no prompts (OPTIKK_AGENT)")
 
 	root.AddCommand(
@@ -145,6 +152,11 @@ func (a *App) load(cmd *cobra.Command, f *rootFlags) error {
 	if cmd.Flags().Changed("output") {
 		cfg.Output = f.output
 	}
+	if err := output.ValidateColorMode(f.colorMode); err != nil {
+		return err
+	}
+	a.ColorMode = f.colorMode
+	a.Fields = f.fields
 	a.AgentMode = f.agentMode || cfg.AgentMode
 
 	// Resolve the API base once: flag/env → active context → hosted default.

@@ -9,13 +9,18 @@ macOS and Linux (amd64/arm64), installs to `/usr/local/bin`:
 curl -fsSL https://optikk.in/install.sh | sh
 ```
 
-The script ([install.sh](install.sh)) downloads the latest [GitHub Release](https://github.com/optikklabs/optikk/releases) tarball for your platform over HTTPS and verifies its checksum. Use `OPTIKK_VERSION=v<x.y.z>` to pin a version and `OPTIKK_INSTALL_DIR` to change the destination — or grab a release tarball manually.
+The script ([install.sh](install.sh)) downloads the latest [GitHub Release](https://github.com/optikklabs/optikk/releases) tarball for your platform over HTTPS, verifies its SHA-256 checksum, and verifies the Cosign keyless signature bundle (`.sigstore.json`) when `cosign` is installed (set `OPTIKK_VERIFY_COSIGN=required` to require it). Use `OPTIKK_VERSION=v<x.y.z>` to pin a version and `OPTIKK_INSTALL_DIR` to change the destination — or grab a release tarball manually.
 
-Once installed, `optikk update` keeps itself current.
+Once installed, `optikk update` keeps itself current (and defers to `brew upgrade --cask optikklabs/tap/optikk` when installed via Homebrew).
 
 ## Releases
 
-Every push to `main` that passes tests and `go vet` increments the latest patch version, creates the tag, and publishes the release automatically.
+Pushing a semver tag (`v*.*.*`) runs tests with `-race`, `go vet`, `goreleaser check`, keyless Cosign v3 signing (`checksums.txt.sigstore.json`), publishes the GitHub Release via pinned action SHAs, and updates `optikklabs/homebrew-tap` (using `TAP_GITHUB_TOKEN`). Archives include pre-generated `bash`/`zsh`/`fish` completions.
+
+Install via Homebrew Cask (macOS & Linux):
+```bash
+brew install --cask optikklabs/tap/optikk
+```
 
 ## Quick Start
 
@@ -29,11 +34,20 @@ Optikk is a hosted service: the CLI talks to `https://api.optikk.in` by default,
 
 ## Global Flags
 
-- `--api-url` / `OPTIKK_API_URL` (default: `https://api.optikk.in`, https only)
+- `--api-url` / `OPTIKK_API_URL` (default: `https://api.optikk.in`, https only; CWD `./optikk.yaml` is ignored so untrusted repos cannot redirect traffic)
 - `--tenant-id` / `OPTIKK_TENANT_ID`
 - `-o/--output` (format: `table|json|yaml`)
+- `--color` (`auto|always|never`; respects `NO_COLOR`, `FORCE_COLOR`, and `TERM=dumb`)
+- `--fields` (comma-separated JSON/YAML field projection; supports dot paths and preserves `int64` precision)
+- `--dry-run` (on mutating commands: validates inputs and prints the planned request without sending it)
 - `--from` / `--to` (e.g., `15m`, `1h`, `7d`, `now`)
 - `-q/--query` (e.g., `service:api status:error`)
+
+## Config & Credential Storage
+
+- Config and session metadata live at `$XDG_CONFIG_HOME/optikk/config.json` (default `~/.config/optikk/config.json`). Existing `~/.optikk/config.json` files continue to be used in place until migrated.
+- Session tokens are stored in the OS keyring (`optikk-cli`, `CGO_ENABLED=0`) and scoped to their API origin. For headless environments without a keyring daemon, set `OPTIKK_NO_KEYRING=1` to use `0600` file storage.
+- Non-data status messages and progress output are written to `stderr` so `stdout` stays pure data.
 
 ## Core Commands
 
@@ -51,7 +65,7 @@ Optikk is a hosted service: the CLI talks to `https://api.optikk.in` by default,
 
 ### Getting Around
 - `optikk status` - Is the API reachable, am I signed in, is there an update?
-- `optikk update` - Update to the latest release (`--check` to only report; exits non-zero when an update exists).
+- `optikk update` - Update to the latest release (`--check` exits `10` when an update exists).
 - `optikk open [page]` - Open the web app (`traces`, `logs`, `dashboards`, …).
 - `optikk docs` / `support` / `feedback` - Open documentation, support, or file an issue.
 

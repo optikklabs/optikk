@@ -1,11 +1,9 @@
 package cmd
 
 import (
-	"fmt"
 	"net/http"
 	"net/url"
 
-	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -14,19 +12,15 @@ func newLLMCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "llm",
 		Short: "Inspect LLM/AI observability data",
-		Long:  "Query the LLM API — apps, cost, timeseries, and traces for AI workloads.",
+		Long:  "Query the LLM API — overview, models, traces, datasets, evaluators, prompts, scores, sessions, and users.",
 	}
 	cmd.AddCommand(
-		newLLMAppsCmd(app),
-		newLLMCostCmd(app),
-		newLLMTimeseriesCmd(app),
 		newLLMTracesCmd(app),
 		newLLMTraceGetCmd(app),
 		newLLMRangeGetCmd(app, "overview", "Show the LLM observability overview", "/v1/llm/overview"),
 		newLLMRangeGetCmd(app, "models", "Show usage grouped by model", "/v1/llm/models"),
 		newLLMSpanIOCmd(app),
 		newLLMDatasetsCmd(app),
-		newLLMRunsCmd(app),
 		newLLMEvaluatorsCmd(app),
 		newLLMPlaygroundCmd(app),
 		newLLMPromptsCmd(app),
@@ -35,87 +29,6 @@ func newLLMCmd(app *App) *cobra.Command {
 		newLLMSessionsCmd(app),
 		newLLMUsersCmd(app),
 	)
-	return cmd
-}
-
-func newLLMAppsCmd(app *App) *cobra.Command {
-	var from, to string
-	cmd := &cobra.Command{
-		Use:     "apps",
-		Short:   "List per-service LLM usage summaries",
-		Example: `  optikk llm apps --from 1h`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
-			if err != nil {
-				return err
-			}
-			resp, err := client.ListLLMApps(cmd.Context(), startMs, endMs)
-			if err != nil {
-				return err
-			}
-			headers := []string{"SERVICE", "VENDOR", "MODEL", "SPANS", "ERR%", "P95 ms", "IN TOK", "OUT TOK", "COST $"}
-			return output.WriteItems(out, headers, resp.Apps, func(a queryclient.LLMApp) []string {
-				return []string{
-					a.Service,
-					a.Vendor,
-					a.PrimaryModel,
-					fmt.Sprintf("%d", a.TotalSpans),
-					fmt.Sprintf("%.2f", a.ErrorRate),
-					fmt.Sprintf("%.1f", a.P95Ms),
-					fmt.Sprintf("%d", a.InputTokens),
-					fmt.Sprintf("%d", a.OutputTokens),
-					fmt.Sprintf("%.4f", a.Cost),
-				}
-			})
-		},
-	}
-	addRangeFlags(cmd, &from, &to)
-	return cmd
-}
-
-func newLLMCostCmd(app *App) *cobra.Command {
-	var from, to, groupBy string
-	cmd := &cobra.Command{
-		Use:     "cost",
-		Short:   "Show LLM cost broken down by a dimension",
-		Example: `  optikk llm cost --group-by model --from 1h`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
-			if err != nil {
-				return err
-			}
-			resp, err := client.LLMCostBreakdown(cmd.Context(), startMs, endMs, groupBy)
-			if err != nil {
-				return err
-			}
-			return out.WriteJSON(resp)
-		},
-	}
-	addRangeFlags(cmd, &from, &to)
-	cmd.Flags().StringVar(&groupBy, "group-by", "", "breakdown dimension (e.g. model, service, vendor)")
-	return cmd
-}
-
-func newLLMTimeseriesCmd(app *App) *cobra.Command {
-	var from, to, metric string
-	cmd := &cobra.Command{
-		Use:     "timeseries",
-		Short:   "Show an LLM metric timeseries",
-		Example: `  optikk llm timeseries --metric spend --from 1h`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
-			if err != nil {
-				return err
-			}
-			resp, err := client.LLMTimeseries(cmd.Context(), startMs, endMs, metric)
-			if err != nil {
-				return err
-			}
-			return out.WriteJSON(resp)
-		},
-	}
-	addRangeFlags(cmd, &from, &to)
-	cmd.Flags().StringVar(&metric, "metric", "spend", "metric: spend|latency|tokens_by_vendor")
 	return cmd
 }
 
@@ -267,14 +180,6 @@ func newLLMDatasetDeleteCmd(app *App) *cobra.Command {
 	return newConfirmedDeleteCmd(app, "delete <id>", "Delete an LLM dataset", 1, func(args []string) string { return "dataset " + args[0] }, func(args []string) string {
 		return "/v1/llm/datasets/" + url.PathEscape(args[0])
 	})
-}
-
-func newLLMRunsCmd(app *App) *cobra.Command {
-	cmd := &cobra.Command{Use: "runs", Short: "Inspect LLM dataset experiment runs"}
-	cmd.AddCommand(newPathGetCmd(app, "get <run-id>", "Get an experiment run", func(args []string) string {
-		return "/v1/llm/runs/" + url.PathEscape(args[0])
-	}))
-	return cmd
 }
 
 func newLLMEvaluatorsCmd(app *App) *cobra.Command {

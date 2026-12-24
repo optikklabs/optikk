@@ -21,7 +21,8 @@ func newSignupCmd(app *App) *cobra.Command {
 		Use:   "signup",
 		Short: "Create an Optikk account, tenant and ingest API key",
 		Long: "Self-serve signup via POST /api/v1/auth/signup: creates your account and tenant,\n" +
-			"prints the tenant's ingest API key, and caches the session JWT at ~/.optikk/config.json.",
+			"prints the tenant's ingest API key, and stores the CLI session in the OS keyring\n" +
+			"(with metadata at ~/.config/optikk/config.json).",
 		Example: "  optikk signup\n  optikk signup --email founder@startup.dev --org startup --name Founder",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			apiBase, err := app.API()
@@ -43,7 +44,7 @@ func newSignupCmd(app *App) *cobra.Command {
 				_, _ = fmt.Fprintf(w, "✓ Account created\n")
 				_, _ = fmt.Fprintf(w, "  Tenant:    %s (id %d)\n", doc.Tenant.Name, doc.Tenant.ID)
 				_, _ = fmt.Fprintf(w, "  API key: %s\n", doc.APIKey)
-				_, _ = fmt.Fprintf(w, "  Token cached at ~/.optikk/config.json\n\n")
+				_, _ = fmt.Fprintf(w, "  Session saved (%s)\n\n", tokenPath)
 				printOTLPSnippet(w, doc.OTLP)
 			})
 		},

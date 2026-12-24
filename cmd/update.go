@@ -12,10 +12,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// ExitCodeUpdateAvailable is returned by `optikk update --check` when a newer
+// release exists, distinct from clierr.Internal (1).
+const ExitCodeUpdateAvailable = 10
+
 // SilentExitError sets the process exit status without printing an error.
 // It carries a status that is not a failure — `update --check` finding an
 // update, for instance — so scripts can branch on the exit code while the
-// human-readable message stays on stdout.
+// message stays on stderr/stdout.
 type SilentExitError struct{ Code int }
 
 func (e SilentExitError) Error() string { return fmt.Sprintf("exit status %d", e.Code) }
@@ -29,7 +33,8 @@ func newUpdateCmd(app *App) *cobra.Command {
 		Short: "Update optikk to the latest release",
 		Long: "Downloads the latest release from GitHub over HTTPS, checks it against the\n" +
 			"release checksums, and replaces the running binary. A download that fails\n" +
-			"the checksum is discarded, never installed.",
+			"the checksum is discarded, never installed. When installed via Homebrew,\n" +
+			"defers to `brew upgrade --cask optikklabs/tap/optikk`.",
 		Args: cobra.NoArgs,
 		Example: "  optikk update\n" +
 			"  optikk update --check\n" +
@@ -38,7 +43,7 @@ func newUpdateCmd(app *App) *cobra.Command {
 			return runUpdate(cmd, app, updateOptions{check: check, assumeYes: assumeYes, target: target})
 		},
 	}
-	cmd.Flags().BoolVar(&check, "check", false, "report whether an update exists without installing it")
+	cmd.Flags().BoolVar(&check, "check", false, "report whether an update exists (exits 10 when newer release available)")
 	cmd.Flags().BoolVarP(&assumeYes, "yes", "y", false, "install without confirmation")
 	cmd.Flags().StringVar(&target, "version", "", "install a specific version (e.g. v0.4.0) instead of the latest")
 	return cmd
@@ -51,7 +56,7 @@ type updateOptions struct {
 }
 
 func runUpdate(cmd *cobra.Command, app *App, opts updateOptions) error {
-	out := cmd.OutOrStdout()
+	errOut := cmd.ErrOrStderr()
 	updater := selfupdate.New()
 
 	rel, err := resolveRelease(cmd.Context(), updater, opts.target)
@@ -60,18 +65,19 @@ func runUpdate(cmd *cobra.Command, app *App, opts updateOptions) error {
 	}
 
 	if !selfupdate.IsNewer(version, rel.Version) {
-		_, err := fmt.Fprintf(out, "optikk %s is already the latest release.\n", version)
-		return err
+		return writeResult(cmd, app, map[string]any{"update_available": false, "current": version, "latest": rel.Version}, func(io.Writer) {
+			_, _ = fmt.Fprintf(errOut, "optikk %s is already the latest release.\n", version)
+		})
 	}
 
 	if opts.check {
-		if _, err := fmt.Fprintf(out, "Update available: %s → %s\n", version, rel.Version); err != nil {
+		if err := writeResult(cmd, app, map[string]any{"update_available": true, "current": version, "latest": rel.Version}, func(io.Writer) {
+			_, _ = fmt.Fprintf(errOut, "Update available: %s → %s\n", version, rel.Version)
+			_, _ = fmt.Fprintf(errOut, "Install it with: optikk update\n")
+		}); err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(out, "Install it with: optikk update\n"); err != nil {
-			return err
-		}
-		return SilentExitError{Code: 1}
+		return SilentExitError{Code: ExitCodeUpdateAvailable}
 	}
 
 	// A dev build has no meaningful version to compare, so overwriting it with
@@ -87,6 +93,11 @@ func runUpdate(cmd *cobra.Command, app *App, opts updateOptions) error {
 		return err
 	}
 
+	if selfupdate.IsHomebrewManaged(dest) {
+		_, err := fmt.Fprintf(errOut, "optikk is managed by Homebrew (%s).\n  Upgrade with: brew upgrade --cask optikklabs/tap/optikk\n", dest)
+		return err
+	}
+
 	if !opts.assumeYes {
 		// Replacing the binary is destructive: agents and non-TTY callers must
 		// confirm explicitly with --yes rather than being prompted (or worse,
@@ -99,18 +110,16 @@ func runUpdate(cmd *cobra.Command, app *App, opts updateOptions) error {
 			return err
 		}
 		if !ok {
-			_, err := fmt.Fprintln(out, "Cancelled.")
+			_, err := fmt.Fprintln(errOut, "Cancelled.")
 			return err
 		}
 	}
 
-	if _, err := fmt.Fprintf(out, "Downloading optikk %s…\n", rel.Tag); err != nil {
-		return err
-	}
+	_, _ = fmt.Fprintf(errOut, "Downloading optikk %s…\n", rel.Tag)
 	if err := updater.Install(cmd.Context(), rel, dest); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "✓ Updated optikk %s → %s (%s)\n", version, rel.Version, dest)
+	_, err = fmt.Fprintf(errOut, "✓ Updated optikk %s → %s (%s)\n", version, rel.Version, dest)
 	return err
 }
 
@@ -124,7 +133,7 @@ func resolveRelease(ctx context.Context, u *selfupdate.Updater, target string) (
 
 // confirmUpdate asks before replacing the binary on disk.
 func confirmUpdate(cmd *cobra.Command, newVersion, dest string) (bool, error) {
-	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Update optikk %s → %s at %s? [y/N]: ", version, newVersion, dest); err != nil {
+	if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Update optikk %s → %s at %s? [y/N]: ", version, newVersion, dest); err != nil {
 		return false, fmt.Errorf("write confirmation prompt: %w", err)
 	}
 	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
