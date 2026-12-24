@@ -3,13 +3,16 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
+	"strconv"
+	"time"
 
 	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/clitime"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
-	"time"
 )
 
 func newMonitorsCmd(app *App) *cobra.Command {
@@ -29,8 +32,11 @@ func newMonitorsCmd(app *App) *cobra.Command {
 		newMonitorsUnmuteCmd(app),
 		newMonitorsAckCmd(app),
 		newMonitorsTestCmd(app),
+		newMonitorEventsCmd(app),
+		newMonitorWindowCmd(app, "series <id>", "Show a monitor evaluation series", "series"),
+		newMonitorWindowCmd(app, "status-timeline <id>", "Show monitor status bands", "status-timeline"),
+		newMonitorActivityCmd(app),
 	)
-	cmd.AddCommand(newMonitorNativeCommands(app)...)
 	return cmd
 }
 
@@ -60,12 +66,7 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"ID", "NAME", "TYPE", "STATUS", "PRIORITY", "MUTED"}
-			items := make([]any, len(monitors))
-			for i := range monitors {
-				items[i] = monitors[i]
-			}
-			return out.WriteItems(headers, items, func(v any) []string {
-				m := v.(queryclient.Monitor)
+			return output.WriteItems(out, headers, monitors, func(m queryclient.Monitor) []string {
 				muted := "no"
 				if m.MutedUntil != nil && m.MutedUntil.After(time.Now()) {
 					muted = "yes"
@@ -194,10 +195,8 @@ func newMonitorsDeleteCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !yes {
-				return clierr.New(clierr.Usage,
-					fmt.Sprintf("refusing to delete monitor %d without confirmation", id),
-					"re-run with --yes")
+			if err := requireConfirmation(yes, fmt.Sprintf("monitor %d", id)); err != nil {
+				return err
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
@@ -225,15 +224,13 @@ func newMonitorsMuteCmd(app *App) *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		Example: `  optikk monitors mute 5 --duration 1h`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			durMs, err := clitime.Parse(duration, time.Now())
-			if err != nil {
-				return fmt.Errorf("invalid --duration: %w", err)
+			d, err := time.ParseDuration(duration)
+			if err != nil || d <= 0 {
+				return clierr.New(clierr.Usage, "invalid --duration: "+duration, "use a positive duration like 30m, 1h, or 2h30m")
 			}
-			// Parse returns epoch-ms for "now - duration"; we need seconds.
-			nowMs := time.Now().UnixMilli()
-			durationSec := int((nowMs - durMs) / 1000)
+			durationSec := int(d.Seconds())
 			if durationSec <= 0 {
-				return fmt.Errorf("--duration must be a positive relative time (e.g. 1h, 30m)")
+				return clierr.New(clierr.Usage, "--duration must be at least 1s", "")
 			}
 
 			client, err := resolveClient(cmd, app)
@@ -327,4 +324,53 @@ func newMonitorsTestCmd(app *App) *cobra.Command {
 			return out.WriteJSON(result)
 		},
 	}
+}
+
+func newMonitorEventsCmd(app *App) *cobra.Command {
+	var limit int
+	cmd := &cobra.Command{Use: "events <id>", Short: "List recent events for a monitor", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		params := url.Values{"limit": {strconv.Itoa(limit)}}
+		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
+			return client.GetJSON(cmd.Context(), "/v1/monitors/"+url.PathEscape(args[0])+"/events", params)
+		})
+	}}
+	cmd.Flags().IntVar(&limit, "limit", 20, "max events")
+	return cmd
+}
+
+func newMonitorWindowCmd(app *App, use, short, suffix string) *cobra.Command {
+	var window string
+	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		duration, err := time.ParseDuration(window)
+		if err != nil || duration <= 0 {
+			return fmt.Errorf("invalid --window %q: use a positive Go duration such as 30m or 24h", window)
+		}
+		params := url.Values{"windowMs": {strconv.FormatInt(duration.Milliseconds(), 10)}}
+		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
+			return client.GetJSON(cmd.Context(), "/v1/monitors/"+url.PathEscape(args[0])+"/"+suffix, params)
+		})
+	}}
+	cmd.Flags().StringVar(&window, "window", "24h", "lookback duration")
+	return cmd
+}
+
+func newMonitorActivityCmd(app *App) *cobra.Command {
+	var since string
+	var limit int
+	cmd := &cobra.Command{Use: "activity", Short: "List recent activity across all monitors", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		params := url.Values{"limit": {strconv.Itoa(limit)}}
+		if since != "" {
+			sinceMs, err := clitime.Parse(since, time.Now())
+			if err != nil {
+				return fmt.Errorf("invalid --since: %w", err)
+			}
+			params.Set("since", strconv.FormatInt(sinceMs, 10))
+		}
+		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
+			return client.GetJSON(cmd.Context(), "/v1/monitors/activity", params)
+		})
+	}}
+	cmd.Flags().StringVar(&since, "since", "24h", "activity lookback (relative time, ISO8601, or epoch-ms)")
+	cmd.Flags().IntVar(&limit, "limit", 20, "max events")
+	return cmd
 }

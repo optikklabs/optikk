@@ -16,6 +16,8 @@ const (
 	OpGte         FilterOp = "gte"
 	OpLt          FilterOp = "lt"
 	OpLte         FilterOp = "lte"
+	OpExists      FilterOp = "exists"
+	OpNotExists   FilterOp = "not_exists"
 )
 
 // Filter is a single parsed DSL filter (e.g. service:api → {Field:"service", Op:"eq", Value:"api"}).
@@ -38,8 +40,8 @@ type ParseResult struct {
 	Errors  []ParseError
 }
 
-// Parse converts a Datadog-style DSL string into filters. This is a 1:1 Go
-// port of web/src/features/explorer/search/parseDsl.ts.
+// Parse converts a Datadog-style DSL string into filters. Mirrors
+// web/src/shared/search/dsl/parseDsl.ts.
 func Parse(input string, fields []KnownField) ParseResult {
 	var result ParseResult
 	for _, tok := range Tokenize(input) {
@@ -85,12 +87,29 @@ func handleKV(tok Token, r *ParseResult, fields []KnownField) {
 		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Unknown field \"" + key + "\""})
 		return
 	}
+	if valueRaw == "*" {
+		if !strings.HasPrefix(key, "@") {
+			r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "The :* exists operator only works on @attributes"})
+			return
+		}
+		op := OpExists
+		if negate {
+			op = OpNotExists
+		}
+		r.Filters = append(r.Filters, Filter{Field: key, Op: op, Value: ""})
+		return
+	}
 	parsed := parseValue(valueRaw)
 	if parsed == nil {
 		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Could not parse value"})
 		return
 	}
-	r.Filters = append(r.Filters, Filter{Field: key, Op: effectiveOp(parsed.op, negate), Value: parsed.value})
+	op := effectiveOp(parsed.op, negate)
+	if strings.HasPrefix(key, "@") && !isValidAttrOp(op) {
+		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Operator \"" + string(op) + "\" not supported on \"" + key + "\" — supported: eq/neq/contains/regex/gt/gte/lt/lte/*"})
+		return
+	}
+	r.Filters = append(r.Filters, Filter{Field: key, Op: op, Value: parsed.value})
 }
 
 type parsedValue struct {
@@ -143,6 +162,15 @@ func effectiveOp(op FilterOp, negate bool) FilterOp {
 		return OpNotContains
 	default:
 		return op
+	}
+}
+
+func isValidAttrOp(op FilterOp) bool {
+	switch op {
+	case OpEq, OpNeq, OpContains, OpGt, OpGte, OpLt, OpLte, OpExists, OpNotExists:
+		return true
+	default:
+		return false
 	}
 }
 

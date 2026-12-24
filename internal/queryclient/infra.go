@@ -96,16 +96,7 @@ func (c *Client) ListFleetPods(ctx context.Context, startMs, endMs int64, host s
 
 // CPUByInstance returns per-instance CPU utilization.
 func (c *Client) CPUByInstance(ctx context.Context, startMs, endMs int64) ([]InstanceMetric, error) {
-	return c.instanceMetric(ctx, "cpu", startMs, endMs)
-}
-
-// MemoryByInstance returns per-instance memory utilization.
-func (c *Client) MemoryByInstance(ctx context.Context, startMs, endMs int64) ([]InstanceMetric, error) {
-	return c.instanceMetric(ctx, "memory", startMs, endMs)
-}
-
-func (c *Client) instanceMetric(ctx context.Context, kind string, startMs, endMs int64) ([]InstanceMetric, error) {
-	path := fmt.Sprintf("/v1/infrastructure/%s/by-instance?startTime=%d&endTime=%d", kind, startMs, endMs)
+	path := fmt.Sprintf("/v1/infrastructure/cpu/by-instance?startTime=%d&endTime=%d", startMs, endMs)
 	var resp []InstanceMetric
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err

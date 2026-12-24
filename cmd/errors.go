@@ -2,9 +2,12 @@ package cmd
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"time"
 
+	"github.com/optikklabs/optikk/internal/dsl"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -24,8 +27,12 @@ func newErrorsCmd(app *App) *cobra.Command {
 		newErrorsTracesCmd(app),
 		newErrorsTimeseriesCmd(app),
 		newErrorsLatestCmd(app),
+		newErrorsAggregateCmd(app, "facets", "Show facet counts over matching errors", "/v1/errors/facets"),
+		newErrorsAggregateCmd(app, "overview", "Show error KPIs and trend", "/v1/errors/overview"),
+		newErrorGroupFacetsCmd(app),
+		newErrorsRangeGetCmd(app, "service-rate", "Show service error rate", "/v1/errors/service-error-rate", true),
+		newErrorsRangeGetCmd(app, "hotspots", "Show error hotspots", "/v1/spans/error-hotspot", false),
 	)
-	cmd.AddCommand(newErrorsNativeCommands(app)...)
 	return cmd
 }
 
@@ -46,14 +53,9 @@ func newErrorsListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			items := make([]any, len(resp.Results))
-			for i := range resp.Results {
-				items[i] = resp.Results[i]
-			}
-			return out.WriteItems(
+			return output.WriteItems(out,
 				[]string{"GROUP_ID", "SERVICE", "OPERATION", "COUNT", "LAST_SEEN", "SAMPLE_TRACE"},
-				items, func(v any) []string {
-					g := v.(queryclient.ErrorGroup)
+				resp.Results, func(g queryclient.ErrorGroup) []string {
 					return []string{
 						g.GroupID, g.ServiceName, g.OperationName,
 						strconv.FormatInt(g.ErrorCount, 10),
@@ -108,14 +110,9 @@ func newErrorsTracesCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			items := make([]any, len(resp.Results))
-			for i := range resp.Results {
-				items[i] = resp.Results[i]
-			}
-			return out.WriteItems(
+			return output.WriteItems(out,
 				[]string{"TRACE_ID", "SPAN_ID", "TIMESTAMP", "DURATION_MS", "STATUS"},
-				items, func(v any) []string {
-					t := v.(queryclient.ErrorGroupTrace)
+				resp.Results, func(t queryclient.ErrorGroupTrace) []string {
 					return []string{
 						t.TraceID, t.SpanID,
 						t.Timestamp.Format(time.RFC3339),
@@ -172,5 +169,73 @@ func newErrorsLatestCmd(app *App) *cobra.Command {
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
+	return cmd
+}
+
+func newErrorsAggregateCmd(app *App, use, short, path string) *cobra.Command {
+	var query, from, to string
+	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		body := struct {
+			StartTime int64 `json:"startTime"`
+			EndTime   int64 `json:"endTime"`
+			dsl.TraceFilters
+		}{StartTime: startMs, EndTime: endMs}
+		if query != "" {
+			body.TraceFilters = parseTraceDSL(cmd, query)
+		}
+		result, err := client.PostJSON(cmd.Context(), path, body)
+		if err != nil {
+			return err
+		}
+		return out.WriteJSON(result)
+	}}
+	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
+	addRangeFlags(cmd, &from, &to)
+	return cmd
+}
+
+func newErrorGroupFacetsCmd(app *App) *cobra.Command {
+	var from, to string
+	cmd := &cobra.Command{Use: "group-facets <group-id>", Short: "Show environment, version, pod, and host facets for an error group", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		path := "/v1/errors/groups/" + url.PathEscape(args[0]) + "/facets"
+		result, err := client.GetJSON(cmd.Context(), path, rangeValues(startMs, endMs))
+		if err != nil {
+			return err
+		}
+		return out.WriteJSON(result)
+	}}
+	addRangeFlags(cmd, &from, &to)
+	return cmd
+}
+
+func newErrorsRangeGetCmd(app *App, use, short, path string, serviceFlag bool) *cobra.Command {
+	var from, to, service string
+	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		params := rangeValues(startMs, endMs)
+		if service != "" {
+			params.Set("serviceName", service)
+		}
+		result, err := client.GetJSON(cmd.Context(), path, params)
+		if err != nil {
+			return err
+		}
+		return out.WriteJSON(result)
+	}}
+	addRangeFlags(cmd, &from, &to)
+	if serviceFlag {
+		cmd.Flags().StringVar(&service, "service", "", "service filter")
+	}
 	return cmd
 }

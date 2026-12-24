@@ -107,6 +107,56 @@ func TestParseTraceFilters(t *testing.T) {
 			},
 		},
 		{
+			name:  "attribute exists",
+			input: "@env:*",
+			check: func(r ParseResult) string {
+				if len(r.Errors) > 0 || len(r.Filters) != 1 || r.Filters[0].Op != OpExists || r.Filters[0].Value != "" {
+					return "expected exists filter"
+				}
+				return ""
+			},
+		},
+		{
+			name:  "attribute not exists",
+			input: "-@env:*",
+			check: func(r ParseResult) string {
+				if len(r.Errors) > 0 || len(r.Filters) != 1 || r.Filters[0].Op != OpNotExists || r.Filters[0].Value != "" {
+					return "expected not_exists filter"
+				}
+				return ""
+			},
+		},
+		{
+			name:  "scalar exists rejected",
+			input: "service:*",
+			check: func(r ParseResult) string {
+				if len(r.Errors) != 1 || len(r.Filters) != 0 {
+					return "expected error for scalar :*"
+				}
+				return ""
+			},
+		},
+		{
+			name:  "attribute OR group rejected",
+			input: "@env:(prod OR staging)",
+			check: func(r ParseResult) string {
+				if len(r.Errors) != 1 || len(r.Filters) != 0 {
+					return "expected error for @attr OR group"
+				}
+				return ""
+			},
+		},
+		{
+			name:  "negated attribute OR group rejected",
+			input: "-@env:(prod OR staging)",
+			check: func(r ParseResult) string {
+				if len(r.Errors) != 1 || len(r.Filters) != 0 {
+					return "expected error for negated @attr OR group"
+				}
+				return ""
+			},
+		},
+		{
 			name:  "quoted free text",
 			input: `"connection timeout"`,
 			check: func(r ParseResult) string {

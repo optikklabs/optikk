@@ -3,7 +3,6 @@ package queryclient
 import (
 	"context"
 	"fmt"
-	"net/url"
 )
 
 // LLMApp mirrors query/internal/modules/llm.App.
@@ -57,25 +56,6 @@ func (c *Client) LLMCostBreakdown(ctx context.Context, startMs, endMs int64, gro
 	path := "/v1/llm/cost/breakdown?" + params.Encode()
 	var resp any
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
-		return nil, err
-	}
-	return resp, nil
-}
-
-// LLMTracesQuery searches LLM traces within the range (JSON).
-func (c *Client) LLMTracesQuery(ctx context.Context, startMs, endMs int64, limit int) (any, error) {
-	body := map[string]any{"startTime": startMs, "endTime": endMs, "limit": limit}
-	var resp any
-	if err := c.do(ctx, "POST", "/v1/llm/traces/query", body, &resp); err != nil {
-		return nil, err
-	}
-	return resp, nil
-}
-
-// LLMTraceDetail returns the full detail of one LLM trace (JSON).
-func (c *Client) LLMTraceDetail(ctx context.Context, traceID string) (any, error) {
-	var resp any
-	if err := c.do(ctx, "GET", "/v1/llm/traces/"+url.PathEscape(traceID), nil, &resp); err != nil {
 		return nil, err
 	}
 	return resp, nil

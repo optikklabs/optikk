@@ -3,8 +3,10 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -21,8 +23,15 @@ func newInfraCmd(app *App) *cobra.Command {
 		newInfraPodsCmd(app),
 		newInfraCPUCmd(app),
 		newInfraMemoryCmd(app),
+		newInfraAverageCmd(app, "cpu-average", "Show average CPU utilization", "cpu"),
+		newInfraAverageCmd(app, "memory-average", "Show average memory utilization", "memory"),
+		newInfraRangeDetailCmd(app, "host <host>", "Show host metadata and health", "hosts", false),
+		newInfraRangeDetailCmd(app, "host-series <host>", "Show a host metric series", "hosts", true),
+		newInfraRangeDetailCmd(app, "pod <pod>", "Show pod metadata and RED health", "pods", false),
+		newInfraRangeDetailCmd(app, "pod-series <pod>", "Show a pod metric series", "pods", true),
+		newInfraNodeSummaryCmd(app),
+		newInfraNodeServicesCmd(app),
 	)
-	cmd.AddCommand(newInfraNativeCommands(app)...)
 	return cmd
 }
 
@@ -42,12 +51,7 @@ func newInfraHostsCmd(app *App) *cobra.Command {
 				return err
 			}
 			headers := []string{"HOST", "CPU%", "MEM%", "DISK%", "SATURATION", "STATUS"}
-			items := make([]any, len(rows))
-			for i := range rows {
-				items[i] = rows[i]
-			}
-			return out.WriteItems(headers, items, func(v any) []string {
-				h := v.(queryclient.Host)
+			return output.WriteItems(out, headers, rows, func(h queryclient.Host) []string {
 				return []string{
 					h.Host,
 					fmt.Sprintf("%.1f", h.CPU),
@@ -80,12 +84,7 @@ func newInfraNodesCmd(app *App) *cobra.Command {
 				return err
 			}
 			headers := []string{"HOST", "PODS", "REQUESTS", "ERRORS", "ERR%", "P95 ms"}
-			items := make([]any, len(rows))
-			for i := range rows {
-				items[i] = rows[i]
-			}
-			return out.WriteItems(headers, items, func(v any) []string {
-				n := v.(queryclient.InfraNode)
+			return output.WriteItems(out, headers, rows, func(n queryclient.InfraNode) []string {
 				return []string{
 					n.Host,
 					fmt.Sprintf("%d", n.PodCount),
@@ -117,12 +116,7 @@ func newInfraPodsCmd(app *App) *cobra.Command {
 				return err
 			}
 			headers := []string{"POD", "HOST", "SERVICES", "REQUESTS", "ERRORS", "P95 ms"}
-			items := make([]any, len(rows))
-			for i := range rows {
-				items[i] = rows[i]
-			}
-			return out.WriteItems(headers, items, func(v any) []string {
-				p := v.(queryclient.FleetPod)
+			return output.WriteItems(out, headers, rows, func(p queryclient.FleetPod) []string {
 				return []string{
 					p.PodName,
 					p.Host,
@@ -191,12 +185,7 @@ func newInstanceMetricCmd(app *App, use, short string, fn func(*queryclient.Clie
 				return err
 			}
 			headers := []string{"HOST", "POD", "CONTAINER", "SERVICE", "VALUE"}
-			items := make([]any, len(rows))
-			for i := range rows {
-				items[i] = rows[i]
-			}
-			return out.WriteItems(headers, items, func(v any) []string {
-				m := v.(queryclient.InstanceMetric)
+			return output.WriteItems(out, headers, rows, func(m queryclient.InstanceMetric) []string {
 				val := "-"
 				if m.Value != nil {
 					val = fmt.Sprintf("%.2f", *m.Value)
@@ -205,6 +194,92 @@ func newInstanceMetricCmd(app *App, use, short string, fn func(*queryclient.Clie
 			})
 		},
 	}
+	addRangeFlags(cmd, &from, &to)
+	return cmd
+}
+
+func newInfraAverageCmd(app *App, use, short, kind string) *cobra.Command {
+	var from, to string
+	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		result, err := client.GetJSON(cmd.Context(), "/v1/infrastructure/"+kind+"/avg", rangeValues(startMs, endMs))
+		if err != nil {
+			return err
+		}
+		return out.WriteJSON(result)
+	}}
+	addRangeFlags(cmd, &from, &to)
+	return cmd
+}
+
+func newInfraRangeDetailCmd(app *App, use, short, kind string, series bool) *cobra.Command {
+	var from, to, metric string
+	cmd := &cobra.Command{
+		Use: use, Short: short, Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+			if err != nil {
+				return err
+			}
+			path := "/v1/infrastructure/" + kind + "/" + url.PathEscape(args[0])
+			if series {
+				path += "/series"
+			} else {
+				path += "/overview"
+			}
+			params := rangeValues(startMs, endMs)
+			if series {
+				params.Set("metric", metric)
+			}
+			result, err := client.GetJSON(cmd.Context(), path, params)
+			if err != nil {
+				return err
+			}
+			return out.WriteJSON(result)
+		},
+	}
+	addRangeFlags(cmd, &from, &to)
+	if series {
+		cmd.Flags().StringVar(&metric, "metric", "", "metric group (required)")
+		_ = cmd.MarkFlagRequired("metric")
+	}
+	return cmd
+}
+
+func newInfraNodeSummaryCmd(app *App) *cobra.Command {
+	var from, to string
+	cmd := &cobra.Command{Use: "node-summary", Short: "Summarize infrastructure node health", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		result, err := client.GetJSON(cmd.Context(), "/v1/infrastructure/nodes/summary", rangeValues(startMs, endMs))
+		if err != nil {
+			return err
+		}
+		return out.WriteJSON(result)
+	}}
+	addRangeFlags(cmd, &from, &to)
+	return cmd
+}
+
+func newInfraNodeServicesCmd(app *App) *cobra.Command {
+	var from, to string
+	cmd := &cobra.Command{Use: "node-services <host>", Short: "List services running on a node", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		path := "/v1/infrastructure/nodes/" + url.PathEscape(args[0]) + "/services"
+		result, err := client.GetJSON(cmd.Context(), path, rangeValues(startMs, endMs))
+		if err != nil {
+			return err
+		}
+		return out.WriteJSON(result)
+	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd
 }

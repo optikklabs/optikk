@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/endpoint"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -53,12 +53,7 @@ func newDashboardsListCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"ID", "NAME", "TAGS", "UPDATED"}
-			items := make([]any, len(pages))
-			for i := range pages {
-				items[i] = pages[i]
-			}
-			return out.WriteItems(headers, items, func(v any) []string {
-				p := v.(queryclient.DashboardPage)
+			return output.WriteItems(out, headers, pages, func(p queryclient.DashboardPage) []string {
 				return []string{
 					fmt.Sprintf("%d", p.ID),
 					p.Name,
@@ -198,10 +193,8 @@ func newDashboardsDeleteCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !yes {
-				return clierr.New(clierr.Usage,
-					fmt.Sprintf("refusing to delete dashboard %d without confirmation", id),
-					"re-run with --yes")
+			if err := requireConfirmation(yes, fmt.Sprintf("dashboard %d", id)); err != nil {
+				return err
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
@@ -227,7 +220,7 @@ func newDashboardsExportCmd(app *App) *cobra.Command {
 		Use:     "export <id>",
 		Short:   "Export a dashboard as JSON",
 		Args:    cobra.ExactArgs(1),
-		Example: `  optikk dashboards export 3 -o dashboard.json`,
+		Example: `  optikk dashboards export 3 -f dashboard.json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := resolveClient(cmd, app)
 			if err != nil {

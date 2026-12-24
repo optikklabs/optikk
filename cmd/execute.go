@@ -51,7 +51,16 @@ func agentModeForErrors(app *App) bool {
 	if v, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("OPTIKK_AGENT"))); err == nil && v {
 		return true
 	}
-	return slices.Contains(os.Args[1:], "--agent")
+	return slices.ContainsFunc(os.Args[1:], func(arg string) bool {
+		if arg == "--agent" {
+			return true
+		}
+		if val, ok := strings.CutPrefix(arg, "--agent="); ok {
+			b, err := strconv.ParseBool(val)
+			return err == nil && b
+		}
+		return false
+	})
 }
 
 // wireUsageErrors classifies cobra's own flag failures as usage errors so

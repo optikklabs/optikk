@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// TraceFilters mirrors query/internal/modules/traces/filter.Filters for use
+// TraceFilters mirrors query/internal/shared/spanfilter.Filters for use
 // by the CLI. We duplicate the struct to avoid importing the query module
 // (which pulls in ClickHouse).
 type TraceFilters struct {
@@ -71,8 +71,7 @@ func MapToTraceFilters(filters []Filter) TraceFilters {
 		case "search":
 			tf.Search = appendSearch(tf.Search, f.Value)
 		case "service":
-			tf = mapStringFilter(tf, f, func(t *TraceFilters, vals []string) { t.Services = append(t.Services, vals...) },
-				func(t *TraceFilters, vals []string) { t.ExcludeServices = append(t.ExcludeServices, vals...) })
+			mapStringFilter(f, &tf.Services, &tf.ExcludeServices)
 		case "operation":
 			addStrings(&tf.Operations, f)
 		case "span_kind":
@@ -82,8 +81,7 @@ func MapToTraceFilters(filters []Filter) TraceFilters {
 		case "http_status":
 			addStrings(&tf.HTTPStatuses, f)
 		case "status":
-			tf = mapStringFilter(tf, f, func(t *TraceFilters, vals []string) { t.Statuses = append(t.Statuses, vals...) },
-				func(t *TraceFilters, vals []string) { t.ExcludeStatuses = append(t.ExcludeStatuses, vals...) })
+			mapStringFilter(f, &tf.Statuses, &tf.ExcludeStatuses)
 		case "environment":
 			addStrings(&tf.Environments, f)
 		case "peer_service":
@@ -130,23 +128,17 @@ func MapToLogFilters(filters []Filter) LogFilters {
 		case "search":
 			lf.Search = appendSearch(lf.Search, f.Value)
 		case "service_name":
-			lf = mapStringFilterLogs(lf, f,
-				func(t *LogFilters, vals []string) { t.Services = append(t.Services, vals...) },
-				func(t *LogFilters, vals []string) { t.ExcludeServices = append(t.ExcludeServices, vals...) })
+			mapStringFilter(f, &lf.Services, &lf.ExcludeServices)
 		case "severity_text":
-			lf = mapStringFilterLogs(lf, f,
-				func(t *LogFilters, vals []string) { t.Severities = append(t.Severities, vals...) },
-				func(t *LogFilters, vals []string) { t.ExcludeSeverities = append(t.ExcludeSeverities, vals...) })
+			mapStringFilter(f, &lf.Severities, &lf.ExcludeSeverities)
 		case "host":
-			lf = mapStringFilterLogs(lf, f,
-				func(t *LogFilters, vals []string) { t.Hosts = append(t.Hosts, vals...) },
-				func(t *LogFilters, vals []string) { t.ExcludeHosts = append(t.ExcludeHosts, vals...) })
+			mapStringFilter(f, &lf.Hosts, &lf.ExcludeHosts)
 		case "pod":
-			addStringsTo(&lf.Pods, f)
+			addStrings(&lf.Pods, f)
 		case "container":
-			addStringsTo(&lf.Containers, f)
+			addStrings(&lf.Containers, f)
 		case "environment":
-			addStringsTo(&lf.Environments, f)
+			addStrings(&lf.Environments, f)
 		case "trace_id":
 			lf.TraceID = f.Value
 		case "span_id":
@@ -168,49 +160,17 @@ func appendSearch(existing, val string) string {
 }
 
 func addStrings(target *[]string, f Filter) {
-	switch f.Op {
-	case OpIn, OpNotIn:
-		*target = append(*target, strings.Split(f.Value, ",")...)
-	default:
-		*target = append(*target, f.Value)
-	}
+	*target = append(*target, splitValues(f)...)
 }
 
-func addStringsTo(target *[]string, f Filter) {
-	switch f.Op {
-	case OpIn, OpNotIn:
-		*target = append(*target, strings.Split(f.Value, ",")...)
-	default:
-		*target = append(*target, f.Value)
-	}
-}
-
-func mapStringFilter(tf TraceFilters, f Filter,
-	include func(*TraceFilters, []string),
-	exclude func(*TraceFilters, []string),
-) TraceFilters {
+func mapStringFilter(f Filter, include, exclude *[]string) {
 	vals := splitValues(f)
 	switch f.Op {
 	case OpNeq, OpNotIn, OpNotContains:
-		exclude(&tf, vals)
+		*exclude = append(*exclude, vals...)
 	default:
-		include(&tf, vals)
+		*include = append(*include, vals...)
 	}
-	return tf
-}
-
-func mapStringFilterLogs(lf LogFilters, f Filter,
-	include func(*LogFilters, []string),
-	exclude func(*LogFilters, []string),
-) LogFilters {
-	vals := splitValues(f)
-	switch f.Op {
-	case OpNeq, OpNotIn, OpNotContains:
-		exclude(&lf, vals)
-	default:
-		include(&lf, vals)
-	}
-	return lf
 }
 
 func splitValues(f Filter) []string {

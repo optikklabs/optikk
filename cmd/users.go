@@ -7,6 +7,7 @@ import (
 
 	"github.com/optikklabs/optikk/internal/apiclient"
 	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/spf13/cobra"
 )
 
@@ -39,12 +40,12 @@ func newUsersCmd(app *App) *cobra.Command {
 func newUsersRoleCmd(app *App) *cobra.Command {
 	var role string
 	cmd := &cobra.Command{Use: "set-role <id>", Short: "Change a tenant member's role", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		id, err := strconv.ParseInt(args[0], 10, 64)
-		if err != nil || id <= 0 {
-			return fmt.Errorf("id must be a positive integer")
+		id, err := parsePositiveID(args[0])
+		if err != nil {
+			return err
 		}
 		if role != "admin" && role != "member" {
-			return fmt.Errorf("--role must be admin or member")
+			return clierr.New(clierr.Usage, "--role must be admin or member", "")
 		}
 		client, err := adminClient(cmd, app)
 		if err != nil {
@@ -64,12 +65,12 @@ func newUsersRoleCmd(app *App) *cobra.Command {
 func newUsersRemoveCmd(app *App) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{Use: "remove <id>", Aliases: []string{"delete"}, Short: "Remove a tenant member", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		if err := requireConfirmation(yes, "user "+args[0]); err != nil {
+		id, err := parsePositiveID(args[0])
+		if err != nil {
 			return err
 		}
-		id, err := strconv.ParseInt(args[0], 10, 64)
-		if err != nil || id <= 0 {
-			return fmt.Errorf("id must be a positive integer")
+		if err := requireConfirmation(yes, "user "+args[0]); err != nil {
+			return err
 		}
 		client, err := adminClient(cmd, app)
 		if err != nil {
@@ -153,14 +154,9 @@ func newUsersListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			items := make([]any, len(users))
-			for i, u := range users {
-				items[i] = u
-			}
-			return resolveOutput(cmd, app).WriteItems(
-				[]string{"ID", "EMAIL", "NAME", "ROLE", "ACTIVE"}, items,
-				func(v any) []string {
-					u := v.(apiclient.User)
+			return output.WriteItems(resolveOutput(cmd, app),
+				[]string{"ID", "EMAIL", "NAME", "ROLE", "ACTIVE"}, users,
+				func(u apiclient.User) []string {
 					return []string{strconv.FormatInt(u.ID, 10), u.Email, u.Name, u.Role, strconv.FormatBool(u.Active)}
 				})
 		},

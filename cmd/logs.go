@@ -8,6 +8,7 @@ import (
 
 	"github.com/optikklabs/optikk/internal/clitime"
 	"github.com/optikklabs/optikk/internal/dsl"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -48,12 +49,8 @@ func newLogsTraceCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			items := make([]any, len(logs))
-			for i := range logs {
-				items[i] = logs[i]
-			}
-			return resolveOutput(cmd, app).WriteItems(
-				[]string{"TIMESTAMP", "SERVICE", "SEVERITY", "BODY"}, items, logRow)
+			return output.WriteItems(resolveOutput(cmd, app),
+				[]string{"TIMESTAMP", "SERVICE", "SEVERITY", "BODY"}, logs, logRow)
 		},
 	}
 	cmd.Flags().IntVar(&limit, "limit", 1000, "max results (server caps at 5000)")
@@ -61,8 +58,7 @@ func newLogsTraceCmd(app *App) *cobra.Command {
 }
 
 // logRow renders one log line for table output, truncating long bodies.
-func logRow(v any) []string {
-	l := v.(queryclient.Log)
+func logRow(l queryclient.Log) []string {
 	body := l.Body
 	if len(body) > 120 {
 		body = body[:117] + "..."
@@ -158,11 +154,7 @@ func newLogsSearchCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"TIMESTAMP", "SERVICE", "SEVERITY", "BODY"}
-			items := make([]any, len(resp.Results))
-			for i := range resp.Results {
-				items[i] = resp.Results[i]
-			}
-			return out.WriteItems(headers, items, logRow)
+			return output.WriteItems(out, headers, resp.Results, logRow)
 		},
 	}
 

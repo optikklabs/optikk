@@ -61,9 +61,9 @@ func New(format Format, out io.Writer) *Writer {
 	return &Writer{Format: format, Out: out}
 }
 
-// WriteItems renders a list of items in the configured format. For table
-// output, rowFn extracts column values from each item.
-func (w *Writer) WriteItems(headers []string, items []any, rowFn func(any) []string) error {
+// WriteItems renders a typed list in the configured format. For table output,
+// rowFn extracts column values from each item.
+func WriteItems[T any](w *Writer, headers []string, items []T, rowFn func(T) []string) error {
 	switch w.Format {
 	case FormatJSON:
 		return w.WriteJSON(items)
@@ -71,9 +71,8 @@ func (w *Writer) WriteItems(headers []string, items []any, rowFn func(any) []str
 		return w.WriteYAML(items)
 	default:
 		rows := make([][]string, len(items))
-		for i, item := range rows {
-			_ = item
-			rows[i] = rowFn(items[i])
+		for i, item := range items {
+			rows[i] = rowFn(item)
 		}
 		return w.WriteTable(headers, rows)
 	}
@@ -94,10 +93,15 @@ func (w *Writer) WriteOne(headers []string, item any, rowFn func(any) []string) 
 // WriteTable renders a columnar table with headers.
 func (w *Writer) WriteTable(headers []string, rows [][]string) error {
 	tw := tabwriter.NewWriter(w.Out, 0, 4, 2, ' ', 0)
-	// Header in bold.
 	headerLine := make([]string, len(headers))
+	f, isFile := w.Out.(*os.File)
+	bold := isFile && isTerminal(f)
 	for i, h := range headers {
-		headerLine[i] = "\033[1m" + h + "\033[0m"
+		if bold {
+			headerLine[i] = "\033[1m" + h + "\033[0m"
+		} else {
+			headerLine[i] = h
+		}
 	}
 	if _, err := fmt.Fprintln(tw, strings.Join(headerLine, "\t")); err != nil {
 		return err

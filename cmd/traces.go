@@ -7,6 +7,7 @@ import (
 
 	"github.com/optikklabs/optikk/internal/clitime"
 	"github.com/optikklabs/optikk/internal/dsl"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -126,11 +127,7 @@ func newTracesSearchCmd(app *App) *cobra.Command {
 			}
 
 			if query != "" {
-				result := dsl.Parse(query, dsl.TraceKnownFields)
-				for _, e := range result.Errors {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s (at offset %d)\n", e.Message, e.Offset)
-				}
-				req.TraceFilters = dsl.MapToTraceFilters(result.Filters)
+				req.TraceFilters = parseTraceDSL(cmd, query)
 			}
 
 			resp, err := client.SearchTraces(cmd.Context(), req)
@@ -139,12 +136,7 @@ func newTracesSearchCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"TRACE ID", "SERVICE", "OPERATION", "STATUS", "DURATION", "SPANS", "TIME"}
-			items := make([]any, len(resp.Results))
-			for i := range resp.Results {
-				items[i] = resp.Results[i]
-			}
-			return out.WriteItems(headers, items, func(v any) []string {
-				t := v.(queryclient.Trace)
+			return output.WriteItems(out, headers, resp.Results, func(t queryclient.Trace) []string {
 				dur := time.Duration(t.DurationMs * float64(time.Millisecond))
 				return []string{
 					t.TraceID,
@@ -197,13 +189,7 @@ func newTracesTrendCmd(app *App) *cobra.Command {
 		Short:   "View trace volume and error trends",
 		Example: `  optikk traces trend --query "service:api" --from 1h`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(cmd, app)
-			if err != nil {
-				return err
-			}
-			out := resolveOutput(cmd, app)
-
-			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
+			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 			if err != nil {
 				return err
 			}
@@ -213,8 +199,7 @@ func newTracesTrendCmd(app *App) *cobra.Command {
 				EndTime:   endMs,
 			}
 			if query != "" {
-				result := dsl.Parse(query, dsl.TraceKnownFields)
-				req.TraceFilters = dsl.MapToTraceFilters(result.Filters)
+				req.TraceFilters = parseTraceDSL(cmd, query)
 			}
 
 			resp, err := client.TraceTrend(cmd.Context(), req)
@@ -228,5 +213,85 @@ func newTracesTrendCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
 	cmd.Flags().StringVar(&from, "from", "1h", "start time")
 	cmd.Flags().StringVar(&to, "to", "now", "end time")
+	return cmd
+}
+
+func parseTraceDSL(cmd *cobra.Command, query string) dsl.TraceFilters {
+	result := dsl.Parse(query, dsl.TraceKnownFields)
+	for _, e := range result.Errors {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s (at offset %d)\n", e.Message, e.Offset)
+	}
+	return dsl.MapToTraceFilters(result.Filters)
+}
+
+func newTracesFacetsCmd(app *App) *cobra.Command {
+	var query, from, to string
+	cmd := &cobra.Command{Use: "facets", Short: "Show facet counts over matching traces", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		req := queryclient.TracesTrendRequest{StartTime: startMs, EndTime: endMs}
+		if query != "" {
+			req.TraceFilters = parseTraceDSL(cmd, query)
+		}
+		result, err := client.TraceFacets(cmd.Context(), req)
+		if err != nil {
+			return err
+		}
+		return out.WriteJSON(result)
+	}}
+	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
+	addRangeFlags(cmd, &from, &to)
+	return cmd
+}
+
+func newTraceSpanEventsCmd(app *App) *cobra.Command {
+	return newTraceRangeSubresourceCmd(app, "span-events <trace-id>", "List span events in a trace", func(args []string) string {
+		return "/v1/traces/" + url.PathEscape(args[0]) + "/span-events"
+	}, 1)
+}
+
+func newTraceSpanAttributesCmd(app *App) *cobra.Command {
+	return newTraceRangeSubresourceCmd(app, "span-attributes <trace-id> <span-id>", "Get all attributes for a span", func(args []string) string {
+		return "/v1/traces/" + url.PathEscape(args[0]) + "/spans/" + url.PathEscape(args[1]) + "/attributes"
+	}, 2)
+}
+
+func newTraceRangeSubresourceCmd(app *App, use, short string, path func([]string) string, argCount int) *cobra.Command {
+	var from, to string
+	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(argCount), RunE: func(cmd *cobra.Command, args []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		result, err := client.GetJSON(cmd.Context(), path(args), rangeValues(startMs, endMs))
+		if err != nil {
+			return err
+		}
+		return out.WriteJSON(result)
+	}}
+	addRangeFlags(cmd, &from, &to)
+	return cmd
+}
+
+func newTracesCompareCmd(app *App) *cobra.Command {
+	var from, to string
+	cmd := &cobra.Command{Use: "compare <trace-id> <trace-id>", Short: "Fetch two traces for side-by-side comparison", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		left, err := client.GetTraceRange(cmd.Context(), args[0], startMs, endMs)
+		if err != nil {
+			return err
+		}
+		right, err := client.GetTraceRange(cmd.Context(), args[1], startMs, endMs)
+		if err != nil {
+			return err
+		}
+		return out.WriteJSON(map[string]any{"left": left, "right": right})
+	}}
+	addRangeFlags(cmd, &from, &to)
 	return cmd
 }

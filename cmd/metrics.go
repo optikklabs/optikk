@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/optikklabs/optikk/internal/clitime"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -49,12 +50,7 @@ func newMetricsListCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"NAME", "TYPE", "UNIT", "DESCRIPTION"}
-			items := make([]any, len(resp.Metrics))
-			for i := range resp.Metrics {
-				items[i] = resp.Metrics[i]
-			}
-			return out.WriteItems(headers, items, func(v any) []string {
-				m := v.(queryclient.MetricNameEntry)
+			return output.WriteItems(out, headers, resp.Metrics, func(m queryclient.MetricNameEntry) []string {
 				return []string{m.Name, m.Type, m.Unit, m.Description}
 			})
 		},
@@ -144,12 +140,7 @@ func newMetricsTagsCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"KEY", "VALUES"}
-			items := make([]any, len(resp.Tags))
-			for i := range resp.Tags {
-				items[i] = resp.Tags[i]
-			}
-			return out.WriteItems(headers, items, func(v any) []string {
-				t := v.(queryclient.TagEntry)
+			return output.WriteItems(out, headers, resp.Tags, func(t queryclient.TagEntry) []string {
 				vals := fmt.Sprintf("%v", t.Values)
 				if len(vals) > 80 {
 					vals = vals[:77] + "..."

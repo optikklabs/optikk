@@ -72,22 +72,6 @@ func (c *Client) ListFleetServices(ctx context.Context, startMs, endMs int64) ([
 	return resp.Services, nil
 }
 
-// ServiceSummary returns the RED summary for one service (analytical JSON).
-func (c *Client) ServiceSummary(ctx context.Context, startMs, endMs int64, service string) (any, error) {
-	params := rangeParams(startMs, endMs)
-	params.Set("serviceName", service)
-	return c.GetJSON(ctx, "/v1/spans/red/summary", params)
-}
-
-// TopEndpoints returns the top endpoints for a service (analytical JSON).
-func (c *Client) TopEndpoints(ctx context.Context, startMs, endMs int64, service string) (any, error) {
-	params := rangeParams(startMs, endMs)
-	if service != "" {
-		params.Set("serviceName", service)
-	}
-	return c.GetJSON(ctx, "/v1/spans/red/top-endpoints", params)
-}
-
 func rangeParams(startMs, endMs int64) url.Values {
 	return url.Values{
 		"startTime": {strconv.FormatInt(startMs, 10)},
