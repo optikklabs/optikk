@@ -1,5 +1,6 @@
 # Built binary
 /optikk
+/bin/
 
 # goreleaser output
 /dist/
