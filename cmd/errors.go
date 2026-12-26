@@ -31,7 +31,7 @@ func newErrorsCmd(app *App) *cobra.Command {
 		newErrorsAggregateCmd(app, "overview", "Show error KPIs and trend", "/v1/errors/overview"),
 		newErrorGroupFacetsCmd(app),
 		newErrorsRangeGetCmd(app, "service-rate", "Show service error rate", "/v1/errors/service-error-rate", true),
-		newErrorsRangeGetCmd(app, "hotspots", "Show error hotspots", "/v1/spans/error-hotspot", false),
+		newErrorsRangeGetCmd(app, "hotspots", "Show error hotspots", "/v1/errors/hotspot", false),
 	)
 	return cmd
 }
@@ -59,7 +59,7 @@ func newErrorsListCmd(app *App) *cobra.Command {
 					return []string{
 						g.GroupID, g.ServiceName, g.OperationName,
 						strconv.FormatInt(g.ErrorCount, 10),
-						g.LastOccurrence.Format(time.RFC3339),
+						time.UnixMilli(g.LastOccurrenceMs).UTC().Format(time.RFC3339),
 						g.SampleTraceID,
 					}
 				})
@@ -115,7 +115,7 @@ func newErrorsTracesCmd(app *App) *cobra.Command {
 				resp.Results, func(t queryclient.ErrorGroupTrace) []string {
 					return []string{
 						t.TraceID, t.SpanID,
-						t.Timestamp.Format(time.RFC3339),
+						time.UnixMilli(t.TimestampMs).UTC().Format(time.RFC3339),
 						fmt.Sprintf("%.1f", t.DurationMs),
 						t.StatusCode,
 					}
@@ -225,7 +225,7 @@ func newErrorsRangeGetCmd(app *App, use, short, path string, serviceFlag bool) *
 		}
 		params := rangeValues(startMs, endMs)
 		if service != "" {
-			params.Set("serviceName", service)
+			params.Set("service", service)
 		}
 		result, err := client.GetJSON(cmd.Context(), path, params)
 		if err != nil {

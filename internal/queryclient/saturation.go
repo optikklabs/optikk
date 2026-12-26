@@ -14,7 +14,7 @@ type DatastoreSystem struct {
 	P95LatencyMs      float64 `json:"p95LatencyMs"`
 	ErrorRate         float64 `json:"errorRate"`
 	ActiveConnections int64   `json:"activeConnections"`
-	LastSeen          string  `json:"lastSeen"`
+	LastSeenMs        int64   `json:"lastSeenMs"`
 }
 
 // ListDatastoreSystems returns per-system database saturation summaries.
@@ -31,7 +31,7 @@ func (c *Client) ListDatastoreSystems(ctx context.Context, startMs, endMs int64)
 func (c *Client) DBSlowQueries(ctx context.Context, startMs, endMs int64) (any, error) {
 	body := map[string]any{"startTime": startMs, "endTime": endMs, "limit": 100}
 	var resp any
-	if err := c.do(ctx, "POST", "/v1/database/queries/query", body, &resp); err != nil {
+	if err := c.do(ctx, "POST", "/v1/saturation/database/queries/query", body, &resp); err != nil {
 		return nil, err
 	}
 	return resp, nil

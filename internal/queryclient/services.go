@@ -9,25 +9,25 @@ import (
 
 // ServiceNode mirrors query/internal/modules/services/topology.ServiceNode.
 type ServiceNode struct {
-	Name         string  `json:"name"`
-	RequestCount int64   `json:"requestCount"`
-	ErrorCount   int64   `json:"errorCount"`
-	ErrorRate    float64 `json:"errorRate"`
-	P50LatencyMs float64 `json:"p50LatencyMs"`
-	P95LatencyMs float64 `json:"p95LatencyMs"`
-	P99LatencyMs float64 `json:"p99LatencyMs"`
-	Health       string  `json:"health"`
+	Name         string   `json:"name"`
+	RequestCount int64    `json:"requestCount"`
+	ErrorCount   int64    `json:"errorCount"`
+	ErrorRate    *float64 `json:"errorRate"`
+	P50LatencyMs float64  `json:"p50LatencyMs"`
+	P95LatencyMs float64  `json:"p95LatencyMs"`
+	P99LatencyMs *float64 `json:"p99LatencyMs"`
+	Health       string   `json:"health"`
 }
 
 // ServiceEdge is a directed call between two services.
 type ServiceEdge struct {
-	Source       string  `json:"source"`
-	Target       string  `json:"target"`
-	CallCount    int64   `json:"callCount"`
-	ErrorCount   int64   `json:"errorCount"`
-	ErrorRate    float64 `json:"errorRate"`
-	P50LatencyMs float64 `json:"p50LatencyMs"`
-	P95LatencyMs float64 `json:"p95LatencyMs"`
+	Source       string   `json:"source"`
+	Target       string   `json:"target"`
+	CallCount    int64    `json:"callCount"`
+	ErrorCount   int64    `json:"errorCount"`
+	ErrorRate    *float64 `json:"errorRate"`
+	P50LatencyMs float64  `json:"p50LatencyMs"`
+	P95LatencyMs float64  `json:"p95LatencyMs"`
 }
 
 // TopologyResponse wraps the service dependency graph.
@@ -38,7 +38,7 @@ type TopologyResponse struct {
 
 // ServiceREDMetric mirrors query/internal/modules/services/redfleet.ServiceREDMetric.
 type ServiceREDMetric struct {
-	ServiceName  string  `json:"serviceName"`
+	ServiceName  string  `json:"service"`
 	RequestCount int64   `json:"requestCount"`
 	ErrorCount   int64   `json:"errorCount"`
 	AvgLatency   float64 `json:"avgLatency"`
@@ -62,7 +62,7 @@ func (c *Client) GetTopology(ctx context.Context, startMs, endMs int64, service 
 
 // ListFleetServices returns one RED row per service across the fleet.
 func (c *Client) ListFleetServices(ctx context.Context, startMs, endMs int64) ([]ServiceREDMetric, error) {
-	path := fmt.Sprintf("/v1/spans/red/fleet-overview?startTime=%d&endTime=%d", startMs, endMs)
+	path := fmt.Sprintf("/v1/services/red/fleet-overview?startTime=%d&endTime=%d", startMs, endMs)
 	var resp struct {
 		Services []ServiceREDMetric `json:"services"`
 	}

@@ -6,26 +6,28 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"time"
 )
 
 // Monitor mirrors query/internal/modules/alerting/monitors models.
 type Monitor struct {
-	ID         int64           `json:"id"`
-	Name       string          `json:"name"`
-	Type       string          `json:"type"`
-	Status     string          `json:"status"`
-	Priority   string          `json:"priority"`
-	MutedUntil *time.Time      `json:"mutedUntil,omitempty"`
-	Tags       []string        `json:"tags,omitempty"`
-	Query      json.RawMessage `json:"query,omitempty"`
-	CreatedAt  time.Time       `json:"createdAt"`
-	UpdatedAt  time.Time       `json:"updatedAt"`
+	ID           int64           `json:"id"`
+	Name         string          `json:"name"`
+	Type         string          `json:"type"`
+	Status       string          `json:"status"`
+	Priority     string          `json:"priority"`
+	MutedUntilMs *int64          `json:"mutedUntilMs"`
+	Tags         []string        `json:"tags"`
+	Query        json.RawMessage `json:"query"`
+	CreatedAtMs  int64           `json:"createdAtMs"`
+	UpdatedAtMs  *int64          `json:"updatedAtMs"`
 }
 
 // ListMonitors lists monitors with optional filters.
-func (c *Client) ListMonitors(ctx context.Context, status, monType, priority, search string, muted *bool, limit, offset int) ([]Monitor, error) {
-	params := url.Values{"limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
+func (c *Client) ListMonitors(ctx context.Context, status, monType, priority, search string, muted *bool, limit int, cursor string) ([]Monitor, error) {
+	params := url.Values{"limit": {strconv.Itoa(limit)}}
+	if cursor != "" {
+		params.Set("cursor", cursor)
+	}
 	if status != "" {
 		params.Set("status", status)
 	}
@@ -72,7 +74,7 @@ func (c *Client) CreateMonitor(ctx context.Context, body json.RawMessage) (*Moni
 // UpdateMonitor updates a monitor from a JSON body.
 func (c *Client) UpdateMonitor(ctx context.Context, id int64, body json.RawMessage) (*Monitor, error) {
 	var mon Monitor
-	if err := c.do(ctx, "PUT", fmt.Sprintf("/v1/monitors/%d", id), body, &mon); err != nil {
+	if err := c.do(ctx, "PATCH", fmt.Sprintf("/v1/monitors/%d", id), body, &mon); err != nil {
 		return nil, err
 	}
 	return &mon, nil

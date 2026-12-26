@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/optikklabs/optikk/internal/endpoint"
 	"github.com/optikklabs/optikk/internal/output"
@@ -34,8 +35,8 @@ func newDashboardsCmd(app *App) *cobra.Command {
 }
 
 func newDashboardsListCmd(app *App) *cobra.Command {
-	var search, tag string
-	var limit, offset int
+	var search, tag, cursor string
+	var limit int
 	var favorite bool
 
 	cmd := &cobra.Command{
@@ -48,18 +49,22 @@ func newDashboardsListCmd(app *App) *cobra.Command {
 			}
 			out := resolveOutput(cmd, app)
 
-			pages, err := client.ListDashboards(cmd.Context(), search, tag, favorite, limit, offset)
+			pages, err := client.ListDashboards(cmd.Context(), search, tag, favorite, limit, cursor)
 			if err != nil {
 				return err
 			}
 
 			headers := []string{"ID", "NAME", "TAGS", "UPDATED"}
 			return output.WriteItems(out, headers, pages, func(p queryclient.DashboardPage) []string {
+				updated := "—"
+				if p.UpdatedAtMs != nil {
+					updated = time.UnixMilli(*p.UpdatedAtMs).UTC().Format("2006-01-02 15:04")
+				}
 				return []string{
 					fmt.Sprintf("%d", p.ID),
 					p.Name,
 					fmt.Sprintf("%v", p.Tags),
-					p.UpdatedAt.Format("2006-01-02 15:04"),
+					updated,
 				}
 			})
 		},
@@ -69,7 +74,7 @@ func newDashboardsListCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&tag, "tag", "", "filter by tag")
 	cmd.Flags().BoolVar(&favorite, "favorite", false, "show favorite pages only")
 	cmd.Flags().IntVar(&limit, "limit", 50, "max results")
-	cmd.Flags().IntVar(&offset, "offset", 0, "pagination offset")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "pagination cursor from previous response")
 	return cmd
 }
 
@@ -166,7 +171,7 @@ func newDashboardsUpdateCmd(app *App) *cobra.Command {
 				IsFavorite:  favorite,
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPut, fmt.Sprintf("/v1/dashboard-pages/%d", id), req)
+				return dryRun(cmd, app, http.MethodPatch, fmt.Sprintf("/v1/dashboard-pages/%d", id), req)
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {

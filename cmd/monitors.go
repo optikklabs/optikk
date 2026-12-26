@@ -42,8 +42,8 @@ func newMonitorsCmd(app *App) *cobra.Command {
 }
 
 func newMonitorsListCmd(app *App) *cobra.Command {
-	var status, monType, priority, search string
-	var limit, offset int
+	var status, monType, priority, search, cursor string
+	var limit int
 	var muted bool
 
 	cmd := &cobra.Command{
@@ -61,7 +61,7 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 			if cmd.Flags().Changed("muted") {
 				mutedFilter = &muted
 			}
-			monitors, err := client.ListMonitors(cmd.Context(), status, monType, priority, search, mutedFilter, limit, offset)
+			monitors, err := client.ListMonitors(cmd.Context(), status, monType, priority, search, mutedFilter, limit, cursor)
 			if err != nil {
 				return err
 			}
@@ -69,7 +69,7 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 			headers := []string{"ID", "NAME", "TYPE", "STATUS", "PRIORITY", "MUTED"}
 			return output.WriteItems(out, headers, monitors, func(m queryclient.Monitor) []string {
 				muted := "no"
-				if m.MutedUntil != nil && m.MutedUntil.After(time.Now()) {
+				if m.MutedUntilMs != nil && *m.MutedUntilMs > time.Now().UnixMilli() {
 					muted = "yes"
 				}
 				return []string{
@@ -89,7 +89,7 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&priority, "priority", "", "filter by priority")
 	cmd.Flags().StringVarP(&search, "search", "q", "", "search monitors by name")
 	cmd.Flags().IntVar(&limit, "limit", 50, "max results")
-	cmd.Flags().IntVar(&offset, "offset", 0, "pagination offset")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "pagination cursor from previous response")
 	cmd.Flags().BoolVar(&muted, "muted", false, "filter by muted state")
 	return cmd
 }
@@ -172,7 +172,7 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 				return err
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPut, fmt.Sprintf("/v1/monitors/%d", id), json.RawMessage(data))
+				return dryRun(cmd, app, http.MethodPatch, fmt.Sprintf("/v1/monitors/%d", id), json.RawMessage(data))
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {

@@ -45,11 +45,6 @@ func (c *Client) PostJSON(ctx context.Context, path string, body any) (any, erro
 	return c.request(ctx, http.MethodPost, path, nil, body)
 }
 
-// PutJSON performs a PUT and returns the API envelope's data document.
-func (c *Client) PutJSON(ctx context.Context, path string, body any) (any, error) {
-	return c.request(ctx, http.MethodPut, path, nil, body)
-}
-
 // PatchJSON performs a PATCH and returns the API envelope's data document.
 func (c *Client) PatchJSON(ctx context.Context, path string, body any) (any, error) {
 	return c.request(ctx, http.MethodPatch, path, nil, body)

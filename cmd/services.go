@@ -166,11 +166,11 @@ func newServicesSummaryCmd(app *App) *cobra.Command {
 				return err
 			}
 			params := rangeValues(startMs, endMs)
-			params.Set("serviceName", service)
+			params.Add("services", service)
 			if compare {
 				params.Set("compareTo", "previous_period")
 			}
-			resp, err := client.GetJSON(cmd.Context(), "/v1/spans/red/summary", params)
+			resp, err := client.GetJSON(cmd.Context(), "/v1/services/red/summary", params)
 			if err != nil {
 				return err
 			}
@@ -204,7 +204,7 @@ func newServicesTopEndpointsCmd(app *App) *cobra.Command {
 			params := rangeValues(startMs, endMs)
 			params.Set("limit", fmt.Sprintf("%d", limit))
 			if service != "" {
-				params.Set("serviceName", service)
+				params.Add("services", service)
 			}
 			if cursor != "" {
 				params.Set("cursor", cursor)
@@ -212,7 +212,7 @@ func newServicesTopEndpointsCmd(app *App) *cobra.Command {
 			if compare {
 				params.Set("compareTo", "previous_period")
 			}
-			resp, err := client.GetJSON(cmd.Context(), "/v1/spans/red/top-endpoints", params)
+			resp, err := client.GetJSON(cmd.Context(), "/v1/services/red/top-endpoints", params)
 			if err != nil {
 				return err
 			}
@@ -237,18 +237,13 @@ func newServiceFleetOverviewCmd(app *App) *cobra.Command {
 			return err
 		}
 		params := rangeValues(startMs, endMs)
-		if len(services) == 1 {
-			params.Set("serviceName", services[0])
-		}
-		if len(services) > 1 {
-			for _, service := range services {
-				params.Add("services", service)
-			}
+		for _, service := range services {
+			params.Add("services", service)
 		}
 		if compare {
 			params.Set("compareTo", "previous_period")
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/spans/red/fleet-overview", params)
+		result, err := client.GetJSON(cmd.Context(), "/v1/services/red/fleet-overview", params)
 		if err != nil {
 			return err
 		}
@@ -270,18 +265,13 @@ func newServiceSeriesCmd(app *App, use, short, suffix string, withLimit bool) *c
 			return err
 		}
 		params := rangeValues(startMs, endMs)
-		if len(services) == 1 {
-			params.Set("serviceName", services[0])
-		}
-		if len(services) > 1 {
-			for _, service := range services {
-				params.Add("services", service)
-			}
+		for _, service := range services {
+			params.Add("services", service)
 		}
 		if withLimit {
 			params.Set("limit", strconv.Itoa(limit))
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/spans/red/"+suffix, params)
+		result, err := client.GetJSON(cmd.Context(), "/v1/services/red/"+suffix, params)
 		if err != nil {
 			return err
 		}
@@ -307,7 +297,7 @@ func newServiceTopDBQueriesCmd(app *App) *cobra.Command {
 		params := rangeValues(startMs, endMs)
 		params.Set("limit", strconv.Itoa(limit))
 		if service != "" {
-			params.Set("serviceName", service)
+			params.Add("services", service)
 		}
 		if cursor != "" {
 			params.Set("cursor", cursor)
@@ -315,7 +305,7 @@ func newServiceTopDBQueriesCmd(app *App) *cobra.Command {
 		if compare {
 			params.Set("compareTo", "previous_period")
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/spans/red/top-db-queries", params)
+		result, err := client.GetJSON(cmd.Context(), "/v1/services/red/top-db-queries", params)
 		if err != nil {
 			return err
 		}
@@ -339,7 +329,7 @@ func newServiceOperationBaselineCmd(app *App) *cobra.Command {
 		params := rangeValues(startMs, endMs)
 		params.Set("service", service)
 		params.Set("operation", operation)
-		result, err := client.GetJSON(cmd.Context(), "/v1/spans/red/operation-baseline", params)
+		result, err := client.GetJSON(cmd.Context(), "/v1/services/red/operation-baseline", params)
 		if err != nil {
 			return err
 		}

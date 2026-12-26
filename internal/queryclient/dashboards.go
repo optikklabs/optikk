@@ -6,20 +6,19 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"time"
 )
 
 // DashboardPage mirrors query/internal/modules/dashboards.DashboardPage.
 type DashboardPage struct {
-	ID          int64     `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description,omitempty"`
-	Icon        string    `json:"icon,omitempty"`
-	IconColor   string    `json:"iconColor,omitempty"`
-	Tags        []string  `json:"tags,omitempty"`
-	IsFavorite  bool      `json:"isFavorite"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID          int64    `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Icon        string   `json:"icon"`
+	IconColor   string   `json:"iconColor"`
+	Tags        []string `json:"tags"`
+	IsFavorite  bool     `json:"isFavorite"`
+	CreatedAtMs int64    `json:"createdAtMs"`
+	UpdatedAtMs *int64   `json:"updatedAtMs"`
 }
 
 // DashboardWidget mirrors a dashboard widget.
@@ -47,8 +46,11 @@ type DashboardExport struct {
 }
 
 // ListDashboards returns all dashboard pages.
-func (c *Client) ListDashboards(ctx context.Context, search, tag string, favorite bool, limit, offset int) ([]DashboardPage, error) {
-	params := url.Values{"limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
+func (c *Client) ListDashboards(ctx context.Context, search, tag string, favorite bool, limit int, cursor string) ([]DashboardPage, error) {
+	params := url.Values{"limit": {strconv.Itoa(limit)}}
+	if cursor != "" {
+		params.Set("cursor", cursor)
+	}
 	if search != "" {
 		params.Set("q", search)
 	}
@@ -89,7 +91,7 @@ func (c *Client) CreateDashboard(ctx context.Context, req CreatePageRequest) (*D
 // UpdateDashboard updates an existing dashboard page.
 func (c *Client) UpdateDashboard(ctx context.Context, id int64, req CreatePageRequest) (*DashboardPage, error) {
 	var page DashboardPage
-	if err := c.do(ctx, "PUT", fmt.Sprintf("/v1/dashboard-pages/%d", id), req, &page); err != nil {
+	if err := c.do(ctx, "PATCH", fmt.Sprintf("/v1/dashboard-pages/%d", id), req, &page); err != nil {
 		return nil, err
 	}
 	return &page, nil
@@ -103,12 +105,12 @@ func (c *Client) DeleteDashboard(ctx context.Context, id int64) error {
 // ListWidgets returns widgets for a dashboard page.
 func (c *Client) ListWidgets(ctx context.Context, pageID int64) ([]DashboardWidget, error) {
 	var resp struct {
-		Items []DashboardWidget `json:"items"`
+		Widgets []DashboardWidget `json:"widgets"`
 	}
-	if err := c.do(ctx, "GET", fmt.Sprintf("/v1/dashboard-pages/%d/dashboards", pageID), nil, &resp); err != nil {
+	if err := c.do(ctx, "GET", fmt.Sprintf("/v1/dashboard-pages/%d", pageID), nil, &resp); err != nil {
 		return nil, err
 	}
-	return resp.Items, nil
+	return resp.Widgets, nil
 }
 
 // ExportDashboard returns the full export shape (page + widgets).

@@ -179,11 +179,11 @@ func TestMuteMonitorUsesNativeDurationField(t *testing.T) {
 
 func TestDashboardListDecodesNativeEnvelope(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"success":true,"data":{"items":[{"id":4,"name":"API","iconColor":"blue","isFavorite":true,"createdAt":"2026-01-01T00:00:00Z"}],"total":1}}`))
+		_, _ = w.Write([]byte(`{"success":true,"data":{"items":[{"id":4,"name":"API","iconColor":"blue","isFavorite":true,"createdAtMs":1767225600000}],"total":1}}`))
 	}))
 	defer ts.Close()
 
-	pages, err := New(ts.URL, "tok", 0).ListDashboards(context.Background(), "", "", false, 50, 0)
+	pages, err := New(ts.URL, "tok", 0).ListDashboards(context.Background(), "", "", false, 50, "")
 	if err != nil {
 		t.Fatalf("ListDashboards: %v", err)
 	}

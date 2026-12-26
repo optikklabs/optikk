@@ -42,7 +42,7 @@ func newNotificationResourceCmd(app *App, resource notificationResource) *cobra.
 	cmd.AddCommand(
 		newSimpleGetCmd(app, "list", "List notification "+resource.name, resource.path("")),
 		newFileWriteCmd(app, "create", "Create a notification "+resource.singular, 0, http.MethodPost, func([]string) string { return resource.path("") }),
-		newFileWriteCmd(app, "update <id>", "Update a notification "+resource.singular, 1, http.MethodPut, func(args []string) string { return resource.path(args[0]) }),
+		newFileWriteCmd(app, "update <id>", "Update a notification "+resource.singular, 1, http.MethodPatch, func(args []string) string { return resource.path(args[0]) }),
 		newConfirmedDeleteCmd(app, "delete <id>", "Delete a notification "+resource.singular, 1,
 			func(args []string) string { return resource.singular + " " + args[0] },
 			func(args []string) string { return resource.path(args[0]) },

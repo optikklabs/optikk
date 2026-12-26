@@ -205,6 +205,10 @@ func newLLMPromptsCmd(app *App) *cobra.Command {
 		newSimpleGetCmd(app, "list", "List prompts", "/v1/llm/prompts"),
 		newPathGetCmd(app, "get <name>", "Get a prompt and its versions", func(args []string) string { return "/v1/llm/prompts/" + url.PathEscape(args[0]) }),
 		newFileWriteCmd(app, "create", "Create a prompt", 0, http.MethodPost, func([]string) string { return "/v1/llm/prompts" }),
+		newConfirmedDeleteCmd(app, "delete <name>", "Delete a prompt and its versions", 1,
+			func(args []string) string { return "prompt " + args[0] },
+			func(args []string) string { return "/v1/llm/prompts/" + url.PathEscape(args[0]) },
+		),
 		newFileWriteCmd(app, "create-version <name>", "Create a prompt version", 1, http.MethodPost, func(args []string) string { return "/v1/llm/prompts/" + url.PathEscape(args[0]) + "/versions" }),
 		newLLMPromptStatusCmd(app),
 	)

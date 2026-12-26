@@ -51,13 +51,22 @@ func TestDeviceRequestsUseCamelCase(t *testing.T) {
 			t.Errorf("decode body: %v", err)
 		}
 		requests <- body
-		_, _ = w.Write([]byte(`{"success":true,"data":{"status":"authorization_pending"}}`))
+		if r.URL.Path == "/api/v1/auth/device/token" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"success":false,"error":{"code":"VALIDATION","message":"authorization_pending"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{}}`))
 	}))
 	t.Cleanup(server.Close)
 
 	client := New(server.URL)
-	if _, err := client.PollDeviceToken(context.Background(), "device-secret"); err != nil {
+	pollRes, err := client.PollDeviceToken(context.Background(), "device-secret")
+	if err != nil {
 		t.Fatalf("PollDeviceToken: %v", err)
+	}
+	if pollRes.Status != "authorization_pending" {
+		t.Fatalf("pollRes.Status = %q, want authorization_pending", pollRes.Status)
 	}
 	if err := client.ApproveDevice(context.Background(), "ABCD-2345"); err != nil {
 		t.Fatalf("ApproveDevice: %v", err)

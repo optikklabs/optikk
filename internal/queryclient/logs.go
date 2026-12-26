@@ -22,7 +22,7 @@ type LogsQueryRequest struct {
 type Log struct {
 	ID           string            `json:"id"`
 	Timestamp    string            `json:"timestamp"`
-	ServiceName  string            `json:"serviceName"`
+	ServiceName  string            `json:"service"`
 	SeverityText string            `json:"severityText"`
 	Body         string            `json:"body"`
 	TraceID      string            `json:"traceId,omitempty"`

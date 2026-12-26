@@ -34,8 +34,6 @@ func newFileWriteCmd(app *App, use, short string, argCount int, method string, p
 			}
 			return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
 				switch method {
-				case http.MethodPut:
-					return client.PutJSON(cmd.Context(), path(args), body)
 				case http.MethodPatch:
 					return client.PatchJSON(cmd.Context(), path(args), body)
 				default:

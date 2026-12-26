@@ -157,6 +157,8 @@ func pollDeviceToken(ctx context.Context, client *apiclient.Client, code apiclie
 			return apiclient.CLISession{}, fmt.Errorf("login code expired; run `optikk auth login` again")
 		case "authorization_pending":
 			// keep waiting
+		default:
+			return apiclient.CLISession{}, fmt.Errorf("unexpected device token status: %q", res.Status)
 		}
 	}
 }

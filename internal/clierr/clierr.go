@@ -64,6 +64,8 @@ type Error struct {
 	Msg     string
 	Hint    string
 	APICode string
+	Status  int
+	APIMsg  string
 }
 
 func (e *Error) Error() string { return e.Msg }
@@ -136,6 +138,8 @@ func FromAPI(method, path string, status int, apiCode, msg string) *Error {
 		Kind:    API,
 		Msg:     fmt.Sprintf("%s %s: %s", method, path, msg),
 		APICode: apiCode,
+		Status:  status,
+		APIMsg:  msg,
 	}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden ||
 		apiCode == "UNAUTHORIZED" || apiCode == "FORBIDDEN" {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
 
@@ -14,13 +15,24 @@ func newDashboardWidgetsCmd(app *App) *cobra.Command {
 		Short: "Manage widgets on dashboard pages",
 	}
 	cmd.AddCommand(
-		newPathGetCmd(app, "list <page-id>", "List widgets on a dashboard page", func(args []string) string {
-			return dashboardWidgetsPath(args[0], "")
-		}),
+		&cobra.Command{
+			Use:   "list <page-id>",
+			Short: "List widgets on a dashboard page",
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				id, err := parsePositiveID(args[0])
+				if err != nil {
+					return err
+				}
+				return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
+					return client.ListWidgets(cmd.Context(), id)
+				})
+			},
+		},
 		newFileWriteCmd(app, "create <page-id>", "Create a dashboard widget", 1, http.MethodPost, func(args []string) string {
 			return dashboardWidgetsPath(args[0], "")
 		}),
-		newFileWriteCmd(app, "update <page-id> <widget-id>", "Update a dashboard widget", 2, http.MethodPut, func(args []string) string {
+		newFileWriteCmd(app, "update <page-id> <widget-id>", "Update a dashboard widget", 2, http.MethodPatch, func(args []string) string {
 			return dashboardWidgetsPath(args[0], args[1])
 		}),
 		newConfirmedDeleteCmd(app, "delete <page-id> <widget-id>", "Delete a dashboard widget", 2,

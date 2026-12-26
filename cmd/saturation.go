@@ -160,7 +160,7 @@ func newDatabaseQueriesCmd(app *App) *cobra.Command {
 				body[pair.key] = value
 			}
 		}
-		result, err := client.PostJSON(cmd.Context(), "/v1/database/queries/query", body)
+		result, err := client.PostJSON(cmd.Context(), "/v1/saturation/database/queries/query", body)
 		if err != nil {
 			return err
 		}
@@ -250,7 +250,7 @@ func newDatabaseDetailCmd(app *App, use, short, suffix string, withLimit bool) *
 			return err
 		}
 		params := rangeValues(startMs, endMs)
-		params.Set("hash", args[0])
+		params.Set("queryHash", args[0])
 		filters.addValues(params)
 		if withLimit {
 			params.Set("limit", strconv.Itoa(limit))

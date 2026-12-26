@@ -2,7 +2,11 @@ package apiclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+
+	"github.com/optikklabs/optikk/internal/clierr"
 )
 
 // SignupRequest is the body for POST /v1/auth/signup.
@@ -145,11 +149,23 @@ type DeviceTokenResult struct {
 }
 
 // PollDeviceToken checks whether the user has approved the device code yet.
+// Per RFC 8628, pending/slow_down/access_denied/expired_token arrive as HTTP 400
+// with the OAuth error token in error.message.
 func (c *Client) PollDeviceToken(ctx context.Context, deviceCode string) (DeviceTokenResult, error) {
 	var res DeviceTokenResult
 	err := c.do(ctx, "POST", "/v1/auth/device/token",
 		map[string]string{"deviceCode": deviceCode}, &res)
-	return res, err
+	if err != nil {
+		var apiErr *clierr.Error
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest {
+			switch apiErr.APIMsg {
+			case "authorization_pending", "slow_down", "access_denied", "expired_token":
+				return DeviceTokenResult{Status: apiErr.APIMsg}, nil
+			}
+		}
+		return DeviceTokenResult{}, err
+	}
+	return res, nil
 }
 
 // Tenant is the tenant result surfaced by settings endpoints (subset we surface).

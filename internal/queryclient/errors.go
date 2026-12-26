@@ -4,20 +4,19 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"time"
 )
 
 // ErrorGroup mirrors query/internal/modules/services/errors.ErrorGroup.
 type ErrorGroup struct {
-	GroupID         string    `json:"groupId"`
-	ServiceName     string    `json:"serviceName"`
-	OperationName   string    `json:"operationName"`
-	StatusMessage   string    `json:"statusMessage"`
-	HTTPStatusCode  int       `json:"httpStatusCode"`
-	ErrorCount      int64     `json:"errorCount"`
-	LastOccurrence  time.Time `json:"lastOccurrence"`
-	FirstOccurrence time.Time `json:"firstOccurrence"`
-	SampleTraceID   string    `json:"sampleTraceId"`
+	GroupID           string `json:"groupId"`
+	ServiceName       string `json:"service"`
+	OperationName     string `json:"operation"`
+	StatusMessage     string `json:"statusMessage"`
+	HTTPStatusCode    int    `json:"httpStatusCode"`
+	ErrorCount        int64  `json:"errorCount"`
+	LastOccurrenceMs  int64  `json:"lastOccurrenceMs"`
+	FirstOccurrenceMs int64  `json:"firstOccurrenceMs"`
+	SampleTraceID     string `json:"sampleTraceId"`
 }
 
 // ErrorPageInfo is the errors module's cursor pagination (distinct from the
@@ -36,23 +35,23 @@ type PaginatedErrorGroups struct {
 
 // ErrorGroupDetail mirrors the group-detail response.
 type ErrorGroupDetail struct {
-	GroupID         string    `json:"groupId"`
-	ServiceName     string    `json:"serviceName"`
-	OperationName   string    `json:"operationName"`
-	HTTPStatusCode  int       `json:"httpStatusCode"`
-	ErrorCount      int64     `json:"errorCount"`
-	LastOccurrence  time.Time `json:"lastOccurrence"`
-	FirstOccurrence time.Time `json:"firstOccurrence"`
-	ExceptionType   string    `json:"exceptionType,omitempty"`
+	GroupID           string `json:"groupId"`
+	ServiceName       string `json:"service"`
+	OperationName     string `json:"operation"`
+	HTTPStatusCode    int    `json:"httpStatusCode"`
+	ErrorCount        int64  `json:"errorCount"`
+	LastOccurrenceMs  int64  `json:"lastOccurrenceMs"`
+	FirstOccurrenceMs int64  `json:"firstOccurrenceMs"`
+	ExceptionType     string `json:"exceptionType,omitempty"`
 }
 
 // ErrorGroupTrace is one trace occurrence within a group.
 type ErrorGroupTrace struct {
-	TraceID    string    `json:"traceId"`
-	SpanID     string    `json:"spanId"`
-	Timestamp  time.Time `json:"timestamp"`
-	DurationMs float64   `json:"durationMs"`
-	StatusCode string    `json:"statusCode"`
+	TraceID     string  `json:"traceId"`
+	SpanID      string  `json:"spanId"`
+	TimestampMs int64   `json:"timestampMs"`
+	DurationMs  float64 `json:"durationMs"`
+	StatusCode  string  `json:"statusCode"`
 }
 
 // PaginatedErrorTraces wraps a group's trace listing page.
@@ -65,10 +64,10 @@ type PaginatedErrorTraces struct {
 // message and stacktrace included, which is the payload an investigation
 // pivots on.
 type ErrorLatestOccurrence struct {
-	TraceID        string    `json:"traceId"`
-	SpanID         string    `json:"spanId"`
-	Timestamp      time.Time `json:"timestamp"`
-	DurationMs     float64   `json:"durationMs"`
+	TraceID        string  `json:"traceId"`
+	SpanID         string  `json:"spanId"`
+	TimestampMs    int64   `json:"timestampMs"`
+	DurationMs     float64 `json:"durationMs"`
 	Message        string    `json:"message"`
 	Stacktrace     string    `json:"stacktrace,omitempty"`
 	HTTPMethod     string    `json:"httpMethod"`
@@ -82,7 +81,7 @@ type ErrorLatestOccurrence struct {
 
 // ErrorTimeSeriesPoint is one bucket of a group's error-rate series.
 type ErrorTimeSeriesPoint struct {
-	ServiceName  string  `json:"serviceName"`
+	ServiceName  string  `json:"service"`
 	TimestampMs  int64   `json:"timestampMs"`
 	RequestCount int64   `json:"requestCount"`
 	ErrorCount   int64   `json:"errorCount"`

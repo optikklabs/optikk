@@ -16,6 +16,7 @@ func TestWebParityCommandsAreRegistered(t *testing.T) {
 		{"llm", "datasets", "run"},
 		{"llm", "evaluators", "update"},
 		{"llm", "prompts", "set-status"},
+		{"llm", "prompts", "delete"},
 		{"llm", "provider-keys", "delete"},
 		{"llm", "playground", "complete"},
 		{"llm", "sessions", "get"},
@@ -46,6 +47,7 @@ func TestNewDestructiveCommandsRequireYesFlag(t *testing.T) {
 		{"notifications", "templates", "delete"},
 		{"llm", "datasets", "delete"},
 		{"llm", "evaluators", "delete"},
+		{"llm", "prompts", "delete"},
 		{"llm", "provider-keys", "delete"},
 		{"users", "remove"},
 	}
