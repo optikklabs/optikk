@@ -133,17 +133,14 @@ func permissionHint(dir string, err error) error {
 		"    sudo optikk update", dir)
 }
 
-// IsHomebrewManaged reports whether exePath lives inside a Homebrew Cellar or
-// Caskroom prefix on macOS or Linux.
+// IsHomebrewManaged reports whether exePath lives inside a Homebrew Cellar
+// prefix on macOS or Linux.
 func IsHomebrewManaged(exePath string) bool {
 	cleaned := filepath.ToSlash(filepath.Clean(exePath))
 	for _, marker := range []string{
 		"/opt/homebrew/Cellar/",
 		"/usr/local/Cellar/",
 		"/home/linuxbrew/.linuxbrew/Cellar/",
-		"/opt/homebrew/Caskroom/",
-		"/usr/local/Caskroom/",
-		"/home/linuxbrew/.linuxbrew/Caskroom/",
 	} {
 		if strings.Contains(cleaned, marker) {
 			return true

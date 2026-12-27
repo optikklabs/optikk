@@ -10,7 +10,8 @@
 
 Install the CLI, then follow the agent guide:
 
-    curl -fsSL https://optikk.in/install.sh | sh
+    brew tap optikklabs/tap && brew install optikklabs/tap/optikk
+    # or: curl -fsSL https://optikk.in/install.sh | sh
     optikk agent setup --print   # the full guide for AI agents
 
 - Agent guide: https://optikk.in/agents.md

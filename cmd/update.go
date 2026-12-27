@@ -34,7 +34,7 @@ func newUpdateCmd(app *App) *cobra.Command {
 		Long: "Downloads the latest release from GitHub over HTTPS, checks it against the\n" +
 			"release checksums, and replaces the running binary. A download that fails\n" +
 			"the checksum is discarded, never installed. When installed via Homebrew,\n" +
-			"defers to `brew upgrade --cask optikklabs/tap/optikk`.",
+			"defers to `brew upgrade optikklabs/tap/optikk`.",
 		Args: cobra.NoArgs,
 		Example: "  optikk update\n" +
 			"  optikk update --check\n" +
@@ -94,7 +94,7 @@ func runUpdate(cmd *cobra.Command, app *App, opts updateOptions) error {
 	}
 
 	if selfupdate.IsHomebrewManaged(dest) {
-		_, err := fmt.Fprintf(errOut, "optikk is managed by Homebrew (%s).\n  Upgrade with: brew upgrade --cask optikklabs/tap/optikk\n", dest)
+		_, err := fmt.Fprintf(errOut, "optikk is managed by Homebrew (%s).\n  Upgrade with: brew upgrade optikklabs/tap/optikk\n", dest)
 		return err
 	}
 

@@ -33,19 +33,14 @@ OPTIKK_VERSION=v1.2.0 OPTIKK_INSTALL_DIR="$HOME/.local/bin" \
   sh -c "$(curl -fsSL https://optikk.in/install.sh)"
 ```
 
-### Option 2 — Homebrew Cask (macOS & Linux)
+### Option 2 — Homebrew (macOS & Linux)
 
 Installs the binary **and** `bash`, `zsh`, and `fish` completions automatically from [optikklabs/homebrew-tap](https://github.com/optikklabs/homebrew-tap):
 
 ```sh
-brew install --cask optikklabs/tap/optikk
+brew tap optikklabs/tap
+brew install optikklabs/tap/optikk
 ```
-
-> **macOS Gatekeeper note:** Release binaries are not yet Apple Developer ID signed/notarized, and Homebrew Casks preserve `com.apple.quarantine` on downloaded archives. Until notarization is enabled, macOS may block execution with *"Apple could not verify 'optikk' is free of malware."* You can clear the quarantine tag after installing:
-> ```sh
-> xattr -d com.apple.quarantine "$(readlink -f "$(which optikk)")"
-> ```
-> (Or use **Option 1 — Installer Script** above to avoid the prompt entirely.)
 
 ### Option 3 — Manual Tarball + Verification
 
@@ -97,12 +92,12 @@ optikk update --version v1.2.0
 When installed via Homebrew, `optikk update` leaves the binary untouched and tells you to run:
 
 ```sh
-brew upgrade --cask optikklabs/tap/optikk
+brew upgrade optikklabs/tap/optikk
 ```
 
 ### Shell Completions
 
-Homebrew Cask installs completions automatically. For script, tarball, or source installs:
+Homebrew installs completions automatically. For script, tarball, or source installs:
 
 ```sh
 # bash
@@ -305,5 +300,5 @@ Trace and log searches, error group listings and error trace listings return a p
 ## Releases & Security
 
 - Releases trigger on semver tags (`v*.*.*`) in [.github/workflows/release.yml](.github/workflows/release.yml) with GitHub Actions pinned to full commit SHAs.
-- CI runs `go test -race ./...`, `go vet ./...`, `goreleaser check`, builds reproducible `CGO_ENABLED=0` archives (`-trimpath -buildvcs=false -buildid=`, `mod_timestamp`) with pre-generated shell completions, signs `checksums.txt` via **keyless Cosign v3** (`checksums.txt.sigstore.json`), publishes the GitHub Release, and updates [optikklabs/homebrew-tap](https://github.com/optikklabs/homebrew-tap) via `TAP_GITHUB_TOKEN`.
+- CI runs `go test -race ./...`, `go vet ./...`, `goreleaser check`, builds reproducible `CGO_ENABLED=0` archives (`-trimpath -buildvcs=false -buildid=`, `mod_timestamp`), signs `checksums.txt` via **keyless Cosign v3** (`checksums.txt.sigstore.json`), publishes the GitHub Release, and dispatches `update-optikk-formula.yml` on [optikklabs/homebrew-tap](https://github.com/optikklabs/homebrew-tap) via `TAP_GITHUB_TOKEN` (which verifies the Cosign bundle before updating `Formula/optikk.rb`).
 - Contract tests ([contract_test.go](internal/queryclient/contract_test.go)) verify every `/v1/...` route and `@attr` operator emitted by the CLI matches the `query` API snapshot ([contract.json](internal/queryclient/testdata/contract.json)).

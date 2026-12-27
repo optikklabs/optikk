@@ -5,7 +5,6 @@ project_name: optikk
 before:
   hooks:
     - go mod tidy
-    - sh -c 'mkdir -p completions && go run . completion bash > completions/optikk.bash && go run . completion zsh > completions/_optikk && go run . completion fish > completions/optikk.fish'
 
 builds:
   - id: optikk
@@ -29,7 +28,6 @@ archives:
     files:
       - NOTICE
       - README.md
-      - completions/*
 
 checksum:
   name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
@@ -44,22 +42,6 @@ signs:
       - "${artifact}"
       - "--yes"
     artifacts: checksum
-
-homebrew_casks:
-  - name: optikk
-    repository:
-      owner: optikklabs
-      name: homebrew-tap
-      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
-    homepage: "https://optikk.in"
-    description: "Query and operate the Optikk observability stack"
-    license: "Apache-2.0"
-    binaries:
-      - optikk
-    completions:
-      bash: completions/optikk.bash
-      zsh: completions/_optikk
-      fish: completions/optikk.fish
 
 changelog:
   sort: asc
