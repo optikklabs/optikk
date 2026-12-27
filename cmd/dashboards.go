@@ -97,7 +97,7 @@ func newDashboardsGetCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(page)
+			return out.WriteDocument(page)
 		},
 	}
 }
@@ -133,7 +133,7 @@ func newDashboardsCreateCmd(app *App) *cobra.Command {
 				return err
 			}
 			out.Msg("✓ Created dashboard %d: %s", page.ID, page.Name)
-			return out.WriteJSON(page)
+			return out.WriteDocument(page)
 		},
 	}
 
@@ -183,7 +183,7 @@ func newDashboardsUpdateCmd(app *App) *cobra.Command {
 				return err
 			}
 			out.Msg("✓ Updated dashboard %d", page.ID)
-			return out.WriteJSON(page)
+			return out.WriteDocument(page)
 		},
 	}
 

@@ -1,5 +1,7 @@
 package cmd
 
+import "github.com/optikklabs/optikk/internal/queryclient"
+
 import (
 	"net/url"
 
@@ -19,7 +21,7 @@ func newSuggestCmd(app *App, scope string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringVar(&field, "field", "", "field name (required)")
@@ -36,11 +38,11 @@ func newLogsGetCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/logs/"+url.PathEscape(args[0]), rangeValues(startMs, endMs))
+		result, err := client.GetJSON(cmd.Context(), "/v1/logs/"+url.PathEscape(args[0]), queryclient.RangeParams(startMs, endMs))
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd

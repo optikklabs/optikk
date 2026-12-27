@@ -1,0 +1,177 @@
+[
+  {
+    "input": "duration_ms:1.001",
+    "expected": {
+      "minDurationMs": 1.001,
+      "maxDurationMs": 1.001
+    }
+  },
+  {
+    "input": "duration_ms:>5 duration_ms:>2",
+    "expected": {
+      "minDurationMs": 5.000001
+    }
+  },
+  {
+    "input": "duration_ms:>2 duration_ms:>5",
+    "expected": {
+      "minDurationMs": 5.000001
+    }
+  },
+  {
+    "input": "duration_ms:<2 duration_ms:<5",
+    "expected": {
+      "maxDurationMs": 1.999999
+    }
+  },
+  {
+    "input": "duration_ms:1 duration_ms:>=0",
+    "expected": {
+      "minDurationMs": 1,
+      "maxDurationMs": 1
+    }
+  },
+  {
+    "input": "duration_ms:0.000001",
+    "expected": {
+      "minDurationMs": 1e-6,
+      "maxDurationMs": 1e-6
+    }
+  },
+  {
+    "input": "duration_ms:4503599627.370495",
+    "expected": {
+      "minDurationMs": 4503599627.370495,
+      "maxDurationMs": 4503599627.370495
+    }
+  },
+  {
+    "input": "duration_ms:>4503599627.370495",
+    "expected": null
+  },
+  {
+    "input": "duration_ms:>1 duration_ms:1",
+    "expected": null
+  },
+  {
+    "input": "duration_ms:0.0000001",
+    "expected": null
+  },
+  {
+    "input": "@route:(a OR b)",
+    "expected": null
+  },
+  {
+    "input": "@route:/(?=api)/",
+    "expected": null
+  },
+  {
+    "input": "@route:/[invalid/",
+    "expected": null
+  },
+  {
+    "input": "@route:/(?i)api/",
+    "expected": {
+      "attributes": [
+        {
+          "key": "route",
+          "op": "regex",
+          "value": "(?i)api"
+        }
+      ]
+    }
+  },
+  {
+    "input": "@route:*checkout*",
+    "expected": {
+      "attributes": [
+        {
+          "key": "route",
+          "op": "contains",
+          "value": "checkout"
+        }
+      ]
+    }
+  },
+  {
+    "input": "service:(a OR b) exception_type:Timeout service_version:v2",
+    "expected": {
+      "services": ["a", "b"],
+      "exceptionTypes": ["Timeout"],
+      "serviceVersions": ["v2"]
+    }
+  },
+  {
+    "input": "operation:\"a \\\"quoted\\\" thing\"",
+    "expected": {
+      "operations": ["a \"quoted\" thing"]
+    }
+  },
+  {
+    "input": "has_error:true has_error:false"
+  },
+  {
+    "input": "trace_id:a trace_id:b"
+  },
+  {
+    "input": "@n:>0x10"
+  },
+  {
+    "input": "@n:>1_000"
+  },
+  {
+    "input": "duration_ms:<4503599627.370496"
+  },
+  {
+    "input": "service:(a OR b"
+  },
+  {
+    "input": "service:\"api status:ERROR"
+  },
+  {
+    "input": "\"incomplete"
+  },
+  {
+    "input": "has_error:true -has_error:false",
+    "expected": {
+      "hasError": true
+    }
+  },
+  {
+    "input": "service:(a,b OR c)",
+    "expected": {
+      "services": ["a,b", "c"]
+    }
+  },
+  {
+    "input": "service:(\"a OR b\" OR c)",
+    "expected": {
+      "services": ["a OR b", "c"]
+    }
+  },
+  {
+    "input": "@path:/a b/",
+    "expected": {
+      "attributes": [
+        {
+          "key": "path",
+          "op": "regex",
+          "value": "a b"
+        }
+      ]
+    }
+  },
+  {
+    "input": "@path:/a\"b/ service:api",
+    "expected": {
+      "attributes": [
+        {
+          "key": "path",
+          "op": "regex",
+          "value": "a\"b"
+        }
+      ],
+      "services": ["api"]
+    }
+  }
+]

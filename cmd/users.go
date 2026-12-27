@@ -60,7 +60,7 @@ func newUsersRoleCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return resolveOutput(cmd, app).WriteJSON(user)
+		return resolveOutput(cmd, app).WriteDocument(user)
 	}}
 	cmd.Flags().StringVar(&role, "role", "", "new role: admin|member (required)")
 	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")

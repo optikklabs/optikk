@@ -19,20 +19,6 @@ type ErrorGroup struct {
 	SampleTraceID     string  `json:"sampleTraceId"`
 }
 
-// ErrorPageInfo is the errors module's cursor pagination (distinct from the
-// traces module's PageInfo).
-type ErrorPageInfo struct {
-	HasMore    bool   `json:"hasMore"`
-	NextCursor string `json:"nextCursor,omitempty"`
-	Limit      int    `json:"limit"`
-}
-
-// PaginatedErrorGroups wraps an error-group listing page.
-type PaginatedErrorGroups struct {
-	Results  []ErrorGroup  `json:"results"`
-	PageInfo ErrorPageInfo `json:"pageInfo"`
-}
-
 // ErrorGroupDetail mirrors the group-detail response.
 type ErrorGroupDetail struct {
 	GroupID           string  `json:"groupId"`
@@ -52,12 +38,6 @@ type ErrorGroupTrace struct {
 	TimestampMs int64   `json:"timestampMs"`
 	DurationMs  float64 `json:"durationMs"`
 	Status      string  `json:"status"`
-}
-
-// PaginatedErrorTraces wraps a group's trace listing page.
-type PaginatedErrorTraces struct {
-	Results  []ErrorGroupTrace `json:"results"`
-	PageInfo ErrorPageInfo     `json:"pageInfo"`
 }
 
 // ErrorLatestOccurrence is the context of a group's most recent error span —
@@ -86,7 +66,7 @@ type ErrorTimeSeriesPoint struct {
 }
 
 // ListErrorGroups returns the tenant's error groups for the range.
-func (c *Client) ListErrorGroups(ctx context.Context, startMs, endMs int64, service string, limit int, cursor string) (*PaginatedErrorGroups, error) {
+func (c *Client) ListErrorGroups(ctx context.Context, startMs, endMs int64, service string, limit int, cursor string) (*Page[ErrorGroup], error) {
 	body := map[string]any{"startMs": startMs, "endMs": endMs, "limit": limit}
 	if service != "" {
 		body["services"] = []string{service}
@@ -94,7 +74,7 @@ func (c *Client) ListErrorGroups(ctx context.Context, startMs, endMs int64, serv
 	if cursor != "" {
 		body["cursor"] = cursor
 	}
-	var resp PaginatedErrorGroups
+	var resp Page[ErrorGroup]
 	if err := c.do(ctx, "POST", "/v1/errors/groups/query", body, &resp); err != nil {
 		return nil, err
 	}
@@ -112,13 +92,13 @@ func (c *Client) GetErrorGroupDetail(ctx context.Context, startMs, endMs int64, 
 }
 
 // GetErrorGroupTraces returns trace occurrences for a group.
-func (c *Client) GetErrorGroupTraces(ctx context.Context, startMs, endMs int64, groupID string, limit int, cursor string) (*PaginatedErrorTraces, error) {
+func (c *Client) GetErrorGroupTraces(ctx context.Context, startMs, endMs int64, groupID string, limit int, cursor string) (*Page[ErrorGroupTrace], error) {
 	path := fmt.Sprintf("/v1/errors/groups/%s/traces?startMs=%d&endMs=%d&limit=%d",
 		url.PathEscape(groupID), startMs, endMs, limit)
 	if cursor != "" {
 		path += "&cursor=" + url.QueryEscape(cursor)
 	}
-	var resp PaginatedErrorTraces
+	var resp Page[ErrorGroupTrace]
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}

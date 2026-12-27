@@ -1,5 +1,7 @@
 package cmd
 
+import "github.com/optikklabs/optikk/internal/queryclient"
+
 import "github.com/spf13/cobra"
 
 func newIngestionCmd(app *App) *cobra.Command {
@@ -15,11 +17,11 @@ func newIngestionOverviewCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/ingestion/overview", rangeValues(startMs, endMs))
+		result, err := client.GetJSON(cmd.Context(), "/v1/ingestion/overview", queryclient.RangeParams(startMs, endMs))
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd

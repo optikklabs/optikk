@@ -7,12 +7,13 @@ import (
 
 // MetricNameEntry mirrors query/internal/modules/metrics/explorer.MetricNameEntry.
 type MetricNameEntry struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Unit        string `json:"unit,omitempty"`
-	Description string `json:"description,omitempty"`
-	Temporality string `json:"temporality"`
-	IsMonotonic bool   `json:"isMonotonic"`
+	Incompatible bool   `json:"incompatible,omitempty"`
+	Name         string `json:"name"`
+	Type         string `json:"type"`
+	Unit         string `json:"unit,omitempty"`
+	Description  string `json:"description,omitempty"`
+	Temporality  string `json:"temporality"`
+	IsMonotonic  bool   `json:"isMonotonic"`
 }
 
 // MetricNamesResponse wraps metric name listing results.
@@ -52,10 +53,10 @@ type MetricSeries struct {
 
 // MetricQueryResult holds timestamps + series for one query ID.
 type MetricQueryResult struct {
-	StartMs    int64          `json:"startMs"`
-	EndMs      int64          `json:"endMs"`
+	StartMs      int64          `json:"startMs"`
+	EndMs        int64          `json:"endMs"`
 	TimestampsMs []int64        `json:"timestampsMs"`
-	Series     []MetricSeries `json:"series"`
+	Series       []MetricSeries `json:"series"`
 }
 
 // MetricsQueryResponse wraps the full multi-query response.
@@ -76,7 +77,7 @@ type TagsResponse struct {
 
 // ListMetricNames lists available metric names.
 func (c *Client) ListMetricNames(ctx context.Context, startMs, endMs int64, search string) (*MetricNamesResponse, error) {
-	params := rangeParams(startMs, endMs)
+	params := RangeParams(startMs, endMs)
 	if search != "" {
 		params.Set("search", search)
 	}
@@ -99,7 +100,7 @@ func (c *Client) QueryMetrics(ctx context.Context, req MetricsQueryRequest) (*Me
 
 // ListTags lists tags for a metric.
 func (c *Client) ListTags(ctx context.Context, metricName string, startMs, endMs int64, tagKey string) (*TagsResponse, error) {
-	params := rangeParams(startMs, endMs)
+	params := RangeParams(startMs, endMs)
 	if tagKey != "" {
 		params.Set("tagKey", tagKey)
 	}

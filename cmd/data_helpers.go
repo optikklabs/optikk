@@ -56,7 +56,7 @@ func writeResult(cmd *cobra.Command, app *App, v any, human func(w io.Writer)) e
 	ow := resolveOutput(cmd, app)
 	switch ow.Format {
 	case output.FormatJSON:
-		return ow.WriteJSON(v)
+		return ow.WriteDocument(v)
 	case output.FormatYAML:
 		return ow.WriteYAML(v)
 	default:

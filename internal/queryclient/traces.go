@@ -37,19 +37,6 @@ type Trace struct {
 	ServiceSet     []string `json:"serviceSet"`
 }
 
-// PageInfo carries cursor-based pagination state.
-type PageInfo struct {
-	HasMore    bool   `json:"hasMore"`
-	NextCursor string `json:"nextCursor,omitempty"`
-	Limit      int    `json:"limit"`
-}
-
-// TracesQueryResponse wraps trace search results.
-type TracesQueryResponse struct {
-	Results  []Trace  `json:"results"`
-	PageInfo PageInfo `json:"pageInfo"`
-}
-
 // TracesTrendRequest mirrors query/internal/modules/traces/explorer.TrendRequest.
 type TracesTrendRequest struct {
 	StartMs int64 `json:"startMs"`
@@ -59,8 +46,8 @@ type TracesTrendRequest struct {
 }
 
 // SearchTraces queries traces matching the given filters.
-func (c *Client) SearchTraces(ctx context.Context, req TracesQueryRequest) (*TracesQueryResponse, error) {
-	var resp TracesQueryResponse
+func (c *Client) SearchTraces(ctx context.Context, req TracesQueryRequest) (*Page[Trace], error) {
+	var resp Page[Trace]
 	if err := c.do(ctx, "POST", "/v1/traces/query", req, &resp); err != nil {
 		return nil, err
 	}
@@ -69,7 +56,7 @@ func (c *Client) SearchTraces(ctx context.Context, req TracesQueryRequest) (*Tra
 
 // GetTraceRange returns the consolidated trace detail for an explicit range.
 func (c *Client) GetTraceRange(ctx context.Context, traceID string, startMs, endMs int64) (any, error) {
-	return c.GetJSON(ctx, "/v1/traces/"+url.PathEscape(traceID), rangeParams(startMs, endMs))
+	return c.GetJSON(ctx, "/v1/traces/"+url.PathEscape(traceID), RangeParams(startMs, endMs))
 }
 
 // TraceFacets returns facet counts for matching traces.

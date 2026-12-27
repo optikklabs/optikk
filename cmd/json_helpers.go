@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
+
 	"os"
 	"strconv"
 
@@ -51,13 +51,6 @@ func readJSONInput(cmd *cobra.Command, file string) (any, error) {
 	return value, nil
 }
 
-func rangeValues(startMs, endMs int64) url.Values {
-	return url.Values{
-		"startMs": {strconv.FormatInt(startMs, 10)},
-		"endMs":   {strconv.FormatInt(endMs, 10)},
-	}
-}
-
 func parsePositiveID(raw string) (int64, error) {
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
@@ -75,7 +68,7 @@ func writeJSONRequest(cmd *cobra.Command, app *App, request func(*queryclient.Cl
 	if err != nil {
 		return err
 	}
-	return resolveOutput(cmd, app).WriteJSON(result)
+	return resolveOutput(cmd, app).WriteDocument(result)
 }
 
 func requireConfirmation(yes bool, noun string) error {

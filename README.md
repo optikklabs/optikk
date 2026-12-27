@@ -258,7 +258,7 @@ Run `optikk --help`, `optikk <command> --help`, or `optikk agent schema` for the
 | **Services & deployments** | `services` (`list`, `summary`, `fleet-overview`, `topology`, `errors`, `top-endpoints`, `top-db-queries`, `request-rate`, `request-error-rate`, `status-timeseries`, `latency-timeseries`, `endpoint-timeseries`, `saturation-timeseries`, `operation-baseline`), `deployments` (`list`, `compare`, `traffic`, `errors`, `endpoints`, `dependencies`) |
 | **Infrastructure** | `infra` (`hosts`, `host`, `host-series`, `nodes`, `node-summary`, `node-services`, `pods`, `pod`, `pod-series`, `cpu-average`, `memory-average`) |
 | **Saturation** | `saturation` (`db-systems`, `db-latency`, `db-slow-queries`, `db-queries`, `db-query-catalogue`, `db-query-series`, `db-query-summary`, `db-query-timeseries`, `db-query-executions`, `kafka-topology`, `kafka-throughput`, `kafka-groups`, `kafka-clients`) |
-| **LLM / AI** | `llm` (`overview`, `models`, `traces`, `trace`, `span-io`, `datasets`, `evaluators`, `playground`, `prompts`, `provider-keys`, `scores`, `sessions`, `users`) |
+| **LLM / AI** | `llm` (`overview`, `models`, `traces`, `trace`, `span-io`, `scores`) |
 | **Dashboards** | `dashboards` (`list`, `get`, `create`, `update`, `delete`, `export`, `import`, `url`, `widgets`) |
 | **Monitors & alerts** | `monitors` (`list`, `get`, `create`, `update`, `delete`, `mute`, `unmute`, `ack`, `test`, `events`, `series`, `status-timeline`, `activity`), `notifications` (`integrations`, `channels`, `policies`, `templates`) |
 
@@ -297,6 +297,10 @@ Unsupported attribute operators (such as `in`, `not_in`, `not_contains`) are rej
 - `optikk agent schema` prints the full machine-readable command tree, flags, exit codes, and playbooks.
 
 ---
+
+## Cursor pagination
+
+Trace and log searches, error group listings and error trace listings return a page with `results` and `pageInfo` in JSON and YAML. Read `pageInfo.nextCursor` while `pageInfo.hasMore` is true. Repeat the same filters and absolute `--from` and `--to` with `--cursor`. The `--fields` option projects each result and preserves page metadata. Interactive tables print the next cursor on stderr.
 
 ## Releases & Security
 

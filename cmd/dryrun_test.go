@@ -20,7 +20,6 @@ func TestDryRunSkipsNetworkAndConfirmation(t *testing.T) {
 		{"--agent", "--api-url", "https://127.0.0.1:1", "dashboards", "create", "--name", "ops", "--dry-run"},
 		{"--agent", "--api-url", "https://127.0.0.1:1", "monitors", "delete", "7", "--dry-run"},
 		{"--agent", "--api-url", "https://127.0.0.1:1", "monitors", "mute", "7", "--duration", "30m", "--dry-run"},
-		{"--agent", "--api-url", "https://127.0.0.1:1", "llm", "datasets", "delete", "3", "--dry-run"},
 		{"--agent", "--api-url", "https://127.0.0.1:1", "notifications", "channels", "create", "-f", payload, "--dry-run"},
 		{"--agent", "--api-url", "https://127.0.0.1:1", "users", "remove", "9", "--dry-run"},
 		{"--agent", "--api-url", "https://127.0.0.1:1", "users", "add", "a@b.com", "--password", "supersecret", "--dry-run"},

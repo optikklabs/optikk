@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/optikklabs/optikk/internal/dsl"
-	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -53,9 +52,9 @@ func newErrorsListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return output.WriteItems(out,
+			return writePage(out,
 				[]string{"GROUP_ID", "SERVICE", "OPERATION", "COUNT", "LAST_SEEN", "SAMPLE_TRACE"},
-				resp.Results, func(g queryclient.ErrorGroup) []string {
+				resp, func(g queryclient.ErrorGroup) []string {
 					return []string{
 						g.GroupID, g.ServiceName, g.OperationName,
 						strconv.FormatInt(g.ErrorCount, 10),
@@ -87,7 +86,7 @@ func newErrorsGetCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -110,9 +109,9 @@ func newErrorsTracesCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return output.WriteItems(out,
+			return writePage(out,
 				[]string{"TRACE_ID", "SPAN_ID", "TIMESTAMP", "DURATION_MS", "STATUS"},
-				resp.Results, func(t queryclient.ErrorGroupTrace) []string {
+				resp, func(t queryclient.ErrorGroupTrace) []string {
 					return []string{
 						t.TraceID, t.SpanID,
 						time.UnixMilli(t.TimestampMs).UTC().Format(time.RFC3339),
@@ -143,7 +142,7 @@ func newErrorsTimeseriesCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -165,7 +164,7 @@ func newErrorsLatestCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -194,7 +193,7 @@ func newErrorsAggregateCmd(app *App, use, short, path string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
 	addRangeFlags(cmd, &from, &to)
@@ -209,11 +208,11 @@ func newErrorGroupFacetsCmd(app *App) *cobra.Command {
 			return err
 		}
 		path := "/v1/errors/groups/" + url.PathEscape(args[0]) + "/facets"
-		result, err := client.GetJSON(cmd.Context(), path, rangeValues(startMs, endMs))
+		result, err := client.GetJSON(cmd.Context(), path, queryclient.RangeParams(startMs, endMs))
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd
@@ -226,7 +225,7 @@ func newErrorsRangeGetCmd(app *App, use, short, path string, serviceFlag bool) *
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		if service != "" {
 			params.Set("service", service)
 		}
@@ -234,7 +233,7 @@ func newErrorsRangeGetCmd(app *App, use, short, path string, serviceFlag bool) *
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	if serviceFlag {

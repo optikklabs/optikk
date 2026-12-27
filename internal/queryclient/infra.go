@@ -57,7 +57,7 @@ type FleetPod struct {
 
 // ListHosts returns host-level saturation and RED metrics.
 func (c *Client) ListHosts(ctx context.Context, startMs, endMs int64, service string) ([]Host, error) {
-	params := rangeParams(startMs, endMs)
+	params := RangeParams(startMs, endMs)
 	if service != "" {
 		params.Set("service", service)
 	}
@@ -85,7 +85,7 @@ func (c *Client) ListNodes(ctx context.Context, startMs, endMs int64) ([]InfraNo
 
 // ListFleetPods returns pod-level RED aggregates.
 func (c *Client) ListFleetPods(ctx context.Context, startMs, endMs int64, host string) ([]FleetPod, error) {
-	params := rangeParams(startMs, endMs)
+	params := RangeParams(startMs, endMs)
 	if host != "" {
 		params.Set("host", host)
 	}

@@ -57,7 +57,10 @@ func DoJSON(ctx context.Context, client *http.Client, base, method, path, token 
 		return clierr.Unreachable(base, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
 
 	var env Envelope
 	if err := json.Unmarshal(raw, &env); err != nil {
@@ -81,9 +84,9 @@ func DoJSON(ctx context.Context, client *http.Client, base, method, path, token 
 		if err != nil {
 			return err
 		}
-		return json.Unmarshal(combined, out)
+		return decodeData(combined, out)
 	}
-	return json.Unmarshal(env.Data, out)
+	return decodeData(env.Data, out)
 }
 
 // Client returns an HTTP client that verifies TLS against the system root CAs
@@ -106,4 +109,10 @@ func Transport() *http.Transport {
 		// RootCAs nil = system trust store.
 	}
 	return tr
+}
+
+func decodeData(raw []byte, out any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return dec.Decode(out)
 }

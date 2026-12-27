@@ -134,19 +134,12 @@ func WriteItems[T any](w *Writer, headers []string, items []T, rowFn func(T) []s
 	}
 }
 
-// WriteOne renders a single item.
-func (w *Writer) WriteOne(headers []string, item any, rowFn func(any) []string) error {
-	switch w.Format {
-	case FormatJSON:
-		return w.WriteJSON(item)
-	case FormatYAML:
-		return w.WriteYAML(item)
-	default:
-		if len(w.Fields) > 0 {
-			return clierr.New(clierr.Usage, "--fields is only supported with json or yaml output", "add -o json (or -o yaml)")
-		}
-		return w.WriteTable(headers, [][]string{rowFn(item)})
+// WriteDocument respects the selected serialization for arbitrary API responses.
+func (w *Writer) WriteDocument(v any) error {
+	if w.Format == FormatYAML {
+		return w.WriteYAML(v)
 	}
+	return w.WriteJSON(v)
 }
 
 // WriteTable renders a columnar table with headers.
@@ -195,7 +188,16 @@ func (w *Writer) WriteYAML(v any) error {
 		}
 		v = projected
 	}
-	return yaml.NewEncoder(w.Out).Encode(v)
+	// Apply the wire names and omitempty rules used by JSON, including nested page metadata.
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	var normalized any
+	if err := yaml.Unmarshal(raw, &normalized); err != nil {
+		return err
+	}
+	return yaml.NewEncoder(w.Out).Encode(normalized)
 }
 
 // Msg prints a non-data status message to stderr. It is suppressed in

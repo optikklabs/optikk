@@ -7,10 +7,9 @@ import (
 )
 
 const (
-	appDirName         = "optikk"
-	legacyDirName      = ".optikk"
-	sessionFileName    = "config.json"
-	defaultConfigLabel = "~/.config/optikk/config.json"
+	appDirName      = "optikk"
+	legacyDirName   = ".optikk"
+	sessionFileName = "config.json"
 )
 
 // ConfigDir returns the XDG config directory for optikk:
@@ -54,20 +53,6 @@ func SessionPath() (string, error) {
 		}
 	}
 	return xdgPath, nil
-}
-
-// DisplaySessionPath returns a short human-readable path for help and status output.
-func DisplaySessionPath() string {
-	path, err := SessionPath()
-	if err != nil {
-		return defaultConfigLabel
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		if rel, err := filepath.Rel(home, path); err == nil && !strings.HasPrefix(rel, "..") {
-			return filepath.Join("~", rel)
-		}
-	}
-	return path
 }
 
 // ConfigCandidates returns default config file search paths (XDG first, then

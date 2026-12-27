@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"github.com/optikklabs/optikk/internal/queryclient"
 	"net/url"
 	"strconv"
 
@@ -35,11 +36,11 @@ func newDeploymentsListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.GetJSON(cmd.Context(), "/v1/deployments", rangeValues(startMs, endMs))
+			result, err := client.GetJSON(cmd.Context(), "/v1/deployments", queryclient.RangeParams(startMs, endMs))
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(result)
+			return out.WriteDocument(result)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -58,7 +59,7 @@ func newDeploymentDetailCmd(app *App, use, short, suffix string) *cobra.Command 
 			if err != nil {
 				return err
 			}
-			params := rangeValues(startMs, endMs)
+			params := queryclient.RangeParams(startMs, endMs)
 			params.Set("environment", environment)
 			if suffix == "/errors" || suffix == "/endpoints" || suffix == "/dependencies" {
 				params.Set("limit", strconv.Itoa(limit))
@@ -68,7 +69,7 @@ func newDeploymentDetailCmd(app *App, use, short, suffix string) *cobra.Command 
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(result)
+			return out.WriteDocument(result)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)

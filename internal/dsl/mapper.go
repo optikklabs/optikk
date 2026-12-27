@@ -1,29 +1,27 @@
 package dsl
 
-import (
-	"strconv"
-	"strings"
-)
+import "strings"
 
 // TraceFilters mirrors query/internal/shared/spanfilter.Filters for use
 // by the CLI. We duplicate the struct to avoid importing the query module
 // (which pulls in ClickHouse).
 type TraceFilters struct {
-	Services      []string     `json:"services,omitempty"`
-	Operations    []string     `json:"operations,omitempty"`
-	SpanKinds     []string     `json:"spanKinds,omitempty"`
-	HTTPMethods   []string     `json:"httpMethods,omitempty"`
-	HTTPStatuses  []string     `json:"httpStatuses,omitempty"`
-	Statuses      []string     `json:"statuses,omitempty"`
-	Environments  []string     `json:"environments,omitempty"`
-	PeerServices  []string     `json:"peerServices,omitempty"`
-	ExceptionType []string     `json:"exceptionTypes,omitempty"`
-	TraceID       string       `json:"traceId,omitempty"`
-	MinDurationMs *float64     `json:"minDurationMs,omitempty"`
-	MaxDurationMs *float64     `json:"maxDurationMs,omitempty"`
-	HasError      *bool        `json:"hasError,omitempty"`
-	Search        string       `json:"search,omitempty"`
-	Attributes    []AttrFilter `json:"attributes,omitempty"`
+	Services        []string     `json:"services,omitempty"`
+	ServiceVersions []string     `json:"serviceVersions,omitempty"`
+	Operations      []string     `json:"operations,omitempty"`
+	SpanKinds       []string     `json:"spanKinds,omitempty"`
+	HTTPMethods     []string     `json:"httpMethods,omitempty"`
+	HTTPStatuses    []string     `json:"httpStatuses,omitempty"`
+	Statuses        []string     `json:"statuses,omitempty"`
+	Environments    []string     `json:"environments,omitempty"`
+	PeerServices    []string     `json:"peerServices,omitempty"`
+	ExceptionTypes  []string     `json:"exceptionTypes,omitempty"`
+	TraceID         string       `json:"traceId,omitempty"`
+	MinDurationMs   *float64     `json:"minDurationMs,omitempty"`
+	MaxDurationMs   *float64     `json:"maxDurationMs,omitempty"`
+	HasError        *bool        `json:"hasError,omitempty"`
+	Search          string       `json:"search,omitempty"`
+	Attributes      []AttrFilter `json:"attributes,omitempty"`
 
 	ExcludeServices []string `json:"excludeServices,omitempty"`
 	ExcludeStatuses []string `json:"excludeStatuses,omitempty"`
@@ -57,6 +55,7 @@ type AttrFilter struct {
 // MapToTraceFilters converts parsed DSL filters to the traces API request shape.
 func MapToTraceFilters(filters []Filter) TraceFilters {
 	var tf TraceFilters
+	var bounds durationBounds
 	for _, f := range filters {
 		// Custom attribute filter.
 		if strings.HasPrefix(f.Field, "@") {
@@ -73,6 +72,8 @@ func MapToTraceFilters(filters []Filter) TraceFilters {
 			tf.Search = appendSearch(tf.Search, f.Value)
 		case "service":
 			mapStringFilter(f, &tf.Services, &tf.ExcludeServices)
+		case "service_version":
+			addStrings(&tf.ServiceVersions, f)
 		case "operation":
 			addStrings(&tf.Operations, f)
 		case "span_kind":
@@ -88,34 +89,17 @@ func MapToTraceFilters(filters []Filter) TraceFilters {
 		case "peer_service":
 			addStrings(&tf.PeerServices, f)
 		case "exception_type":
-			addStrings(&tf.ExceptionType, f)
+			addStrings(&tf.ExceptionTypes, f)
 		case "trace_id":
 			tf.TraceID = f.Value
 		case "duration_ms":
-			ms, _ := strconv.ParseFloat(f.Value, 64)
-			switch f.Op {
-			case OpGte, OpGt:
-				if f.Op == OpGt {
-					ms += 1e-6
-				}
-				tf.MinDurationMs = &ms
-			case OpLte, OpLt:
-				if f.Op == OpLt {
-					ms -= 1e-6
-				}
-				tf.MaxDurationMs = &ms
-			case OpEq:
-				tf.MinDurationMs = &ms
-				tf.MaxDurationMs = &ms
-			}
+			bounds.add(f)
 		case "has_error":
-			b := strings.EqualFold(f.Value, "true") || f.Value == "1"
-			if f.Op == OpNeq {
-				b = !b
-			}
-			tf.HasError = &b
+			tf.HasError = new(boolValue(f))
+
 		}
 	}
+	tf.MinDurationMs, tf.MaxDurationMs = bounds.milliseconds()
 	return tf
 }
 
@@ -174,7 +158,7 @@ func addStrings(target *[]string, f Filter) {
 func mapStringFilter(f Filter, include, exclude *[]string) {
 	vals := splitValues(f)
 	switch f.Op {
-	case OpNeq, OpNotIn, OpNotContains:
+	case OpNeq, OpNotIn:
 		*exclude = append(*exclude, vals...)
 	default:
 		*include = append(*include, vals...)
@@ -184,7 +168,7 @@ func mapStringFilter(f Filter, include, exclude *[]string) {
 func splitValues(f Filter) []string {
 	switch f.Op {
 	case OpIn, OpNotIn:
-		return strings.Split(f.Value, ",")
+		return f.Values
 	default:
 		return []string{f.Value}
 	}

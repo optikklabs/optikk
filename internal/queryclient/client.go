@@ -70,3 +70,16 @@ func New(apiBase, token string, tenantID int64) *Client {
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	return httpx.DoJSON(ctx, c.http, c.base, method, path, c.token, c.tenantID, body, out)
 }
+
+// PageInfo carries cursor-based pagination state.
+type PageInfo struct {
+	HasMore    bool   `json:"hasMore"`
+	NextCursor string `json:"nextCursor,omitempty"`
+	Limit      int    `json:"limit"`
+}
+
+// Page keeps pagination metadata attached to the result rows.
+type Page[T any] struct {
+	Results  []T      `json:"results"`
+	PageInfo PageInfo `json:"pageInfo"`
+}

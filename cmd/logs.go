@@ -99,7 +99,7 @@ func newLogsAggCmd(app *App, use, short string, fn func(*queryclient.Client, con
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
@@ -147,7 +147,7 @@ func newLogsSearchCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"TIMESTAMP", "SERVICE", "SEVERITY", "BODY"}
-			return output.WriteItems(out, headers, resp.Results, logRow)
+			return writePage(out, headers, resp, logRow)
 		},
 	}
 

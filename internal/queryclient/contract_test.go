@@ -102,7 +102,7 @@ func matchesContractRoute(lit string, exact map[string]struct{}, all []string) b
 	if _, ok := exact[strings.TrimSuffix(lit, "/")]; ok {
 		return true
 	}
-	// Concatenated prefix like "/v1/llm/datasets/" or "/v1/spans/red/"
+	// Concatenated prefix like "/v1/llm/traces/" or "/v1/spans/red/"
 	if strings.HasSuffix(lit, "/") {
 		for _, rt := range all {
 			if strings.HasPrefix(rt, lit) {
@@ -169,6 +169,10 @@ func TestWireContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	var wire struct {
+		Scores []struct {
+			Mean, TrueRate *float64
+			Categories     map[string]uint64
+		}
 		Error   ErrorLatestOccurrence
 		Service ServiceREDMetric
 		Host    Host
@@ -176,6 +180,9 @@ func TestWireContract(t *testing.T) {
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		t.Fatal(err)
+	}
+	if len(wire.Scores) != 3 || wire.Scores[0].Mean == nil || *wire.Scores[0].Mean != 3 || wire.Scores[1].TrueRate == nil || *wire.Scores[1].TrueRate != 0.5 || wire.Scores[2].Mean != nil || wire.Scores[2].Categories["good"] != 1 {
+		t.Fatal(wire.Scores)
 	}
 	if wire.Error.HTTPStatus == nil || *wire.Error.HTTPStatus != 503 || wire.Error.TimestampMs != 1700000000123 {
 		t.Error(wire.Error)

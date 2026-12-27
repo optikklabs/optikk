@@ -42,15 +42,9 @@ type Log struct {
 	ScopeVersion        string             `json:"scopeVersion"`
 }
 
-// LogsQueryResponse wraps log search results.
-type LogsQueryResponse struct {
-	Results  []Log    `json:"results"`
-	PageInfo PageInfo `json:"pageInfo"`
-}
-
 // SearchLogs queries logs matching the given filters.
-func (c *Client) SearchLogs(ctx context.Context, req LogsQueryRequest) (*LogsQueryResponse, error) {
-	var resp LogsQueryResponse
+func (c *Client) SearchLogs(ctx context.Context, req LogsQueryRequest) (*Page[Log], error) {
+	var resp Page[Log]
 	if err := c.do(ctx, "POST", "/v1/logs/query", req, &resp); err != nil {
 		return nil, err
 	}

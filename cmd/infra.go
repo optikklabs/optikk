@@ -137,11 +137,11 @@ func newInfraAverageCmd(app *App, use, short, kind string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/infrastructure/"+kind+"/avg", rangeValues(startMs, endMs))
+		result, err := client.GetJSON(cmd.Context(), "/v1/infrastructure/"+kind+"/avg", queryclient.RangeParams(startMs, endMs))
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd
@@ -162,7 +162,7 @@ func newInfraRangeDetailCmd(app *App, use, short, kind string, series bool) *cob
 			} else {
 				path += "/overview"
 			}
-			params := rangeValues(startMs, endMs)
+			params := queryclient.RangeParams(startMs, endMs)
 			if series {
 				params.Set("metric", metric)
 			}
@@ -170,7 +170,7 @@ func newInfraRangeDetailCmd(app *App, use, short, kind string, series bool) *cob
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(result)
+			return out.WriteDocument(result)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -188,11 +188,11 @@ func newInfraNodeSummaryCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/infrastructure/nodes/summary", rangeValues(startMs, endMs))
+		result, err := client.GetJSON(cmd.Context(), "/v1/infrastructure/nodes/summary", queryclient.RangeParams(startMs, endMs))
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd
@@ -206,11 +206,11 @@ func newInfraNodeServicesCmd(app *App) *cobra.Command {
 			return err
 		}
 		path := "/v1/infrastructure/nodes/" + url.PathEscape(args[0]) + "/services"
-		result, err := client.GetJSON(cmd.Context(), path, rangeValues(startMs, endMs))
+		result, err := client.GetJSON(cmd.Context(), path, queryclient.RangeParams(startMs, endMs))
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd

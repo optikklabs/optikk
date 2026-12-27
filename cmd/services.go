@@ -93,7 +93,7 @@ func newServicesTopologyCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -102,7 +102,7 @@ func newServicesTopologyCmd(app *App) *cobra.Command {
 }
 
 func newServicesErrorsCmd(app *App) *cobra.Command {
-	var from, to, service string
+	var from, to, service, cursor string
 	var limit int
 	cmd := &cobra.Command{
 		Use:     "errors",
@@ -118,12 +118,12 @@ func newServicesErrorsCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.ListErrorGroups(cmd.Context(), startMs, endMs, service, limit, "")
+			resp, err := client.ListErrorGroups(cmd.Context(), startMs, endMs, service, limit, cursor)
 			if err != nil {
 				return err
 			}
 			headers := []string{"SERVICE", "OPERATION", "STATUS", "MESSAGE", "COUNT", "SAMPLE TRACE"}
-			return output.WriteItems(out, headers, resp.Results, func(g queryclient.ErrorGroup) []string {
+			return writePage(out, headers, resp, func(g queryclient.ErrorGroup) []string {
 				msg := g.StatusMessage
 				if len(msg) > 60 {
 					msg = msg[:57] + "..."
@@ -140,6 +140,7 @@ func newServicesErrorsCmd(app *App) *cobra.Command {
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
+	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue from pageInfo.nextCursor")
 	cmd.Flags().StringVar(&service, "service", "", "filter to one service")
 	cmd.Flags().IntVar(&limit, "limit", 20, "max groups")
 	return cmd
@@ -165,7 +166,7 @@ func newServicesSummaryCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			params := rangeValues(startMs, endMs)
+			params := queryclient.RangeParams(startMs, endMs)
 			params.Add("services", service)
 			if compare {
 				params.Set("compareTo", "previous_period")
@@ -174,7 +175,7 @@ func newServicesSummaryCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -201,7 +202,7 @@ func newServicesTopEndpointsCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			params := rangeValues(startMs, endMs)
+			params := queryclient.RangeParams(startMs, endMs)
 			params.Set("limit", fmt.Sprintf("%d", limit))
 			if service != "" {
 				params.Add("services", service)
@@ -216,7 +217,7 @@ func newServicesTopEndpointsCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -236,7 +237,7 @@ func newServiceFleetOverviewCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		for _, service := range services {
 			params.Add("services", service)
 		}
@@ -247,7 +248,7 @@ func newServiceFleetOverviewCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringSliceVar(&services, "services", nil, "services to include")
@@ -264,7 +265,7 @@ func newServiceSeriesCmd(app *App, use, short, suffix string, withLimit bool) *c
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		for _, service := range services {
 			params.Add("services", service)
 		}
@@ -275,7 +276,7 @@ func newServiceSeriesCmd(app *App, use, short, suffix string, withLimit bool) *c
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringSliceVar(&services, "services", nil, "services to include")
@@ -294,7 +295,7 @@ func newServiceTopDBQueriesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		params.Set("limit", strconv.Itoa(limit))
 		if service != "" {
 			params.Add("services", service)
@@ -309,7 +310,7 @@ func newServiceTopDBQueriesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringVar(&service, "service", "", "service filter")
@@ -326,14 +327,14 @@ func newServiceOperationBaselineCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		params.Set("service", service)
 		params.Set("operation", operation)
 		result, err := client.GetJSON(cmd.Context(), "/v1/services/red/operation-baseline", params)
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringVar(&service, "service", "", "service name (required)")

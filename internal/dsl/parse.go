@@ -11,26 +11,26 @@ import (
 type FilterOp string
 
 const (
-	OpEq          FilterOp = "eq"
-	OpNeq         FilterOp = "neq"
-	OpContains    FilterOp = "contains"
-	OpNotContains FilterOp = "not_contains"
-	OpRegex       FilterOp = "regex"
-	OpIn          FilterOp = "in"
-	OpNotIn       FilterOp = "not_in"
-	OpGt          FilterOp = "gt"
-	OpGte         FilterOp = "gte"
-	OpLt          FilterOp = "lt"
-	OpLte         FilterOp = "lte"
-	OpExists      FilterOp = "exists"
-	OpNotExists   FilterOp = "not_exists"
+	OpEq        FilterOp = "eq"
+	OpNeq       FilterOp = "neq"
+	OpContains  FilterOp = "contains"
+	OpRegex     FilterOp = "regex"
+	OpIn        FilterOp = "in"
+	OpNotIn     FilterOp = "not_in"
+	OpGt        FilterOp = "gt"
+	OpGte       FilterOp = "gte"
+	OpLt        FilterOp = "lt"
+	OpLte       FilterOp = "lte"
+	OpExists    FilterOp = "exists"
+	OpNotExists FilterOp = "not_exists"
 )
 
 // Filter is a single parsed DSL filter (e.g. service:api → {Field:"service", Op:"eq", Value:"api"}).
 type Filter struct {
-	Field string
-	Op    FilterOp
-	Value string
+	Field  string
+	Op     FilterOp
+	Value  string
+	Values []string
 }
 
 // ParseError describes a problem at a specific offset in the DSL input.
@@ -50,14 +50,43 @@ type ParseResult struct {
 // web/src/shared/search/dsl/parseDsl.ts.
 func Parse(input string, fields []KnownField) ParseResult {
 	var result ParseResult
+	var bounds durationBounds
+	singles := map[string]string{}
 	for _, tok := range Tokenize(input) {
+		if tok.Invalid {
+			result.Errors = append(result.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Unclosed or unmatched delimiter"})
+			continue
+		}
 		switch tok.Kind {
 		case TokenBare:
 			handleBare(tok, &result)
 		case TokenQuoted:
 			handleQuoted(tok, &result)
 		case TokenKV:
+			before := len(result.Filters)
 			handleKV(tok, &result, fields)
+			if len(result.Filters) > before {
+				f := result.Filters[before]
+				switch f.Field {
+				case "has_error", "trace_id", "span_id":
+					value := f.Value
+					if f.Field == "has_error" {
+						value = strconv.FormatBool(boolValue(f))
+					}
+					if prior, ok := singles[f.Field]; ok {
+						result.Filters = result.Filters[:before]
+						if prior != value {
+							result.Errors = append(result.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Conflicting " + f.Field})
+						}
+						continue
+					}
+					singles[f.Field] = value
+				}
+				if f.Field == "duration_ms" && !bounds.add(f) {
+					result.Filters = result.Filters[:before]
+					result.Errors = append(result.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Invalid or conflicting duration bounds"})
+				}
+			}
 		}
 	}
 	return result
@@ -111,25 +140,33 @@ func handleKV(tok Token, r *ParseResult, fields []KnownField) {
 		return
 	}
 	op := effectiveOp(parsed.op, negate)
-	if (negate && parsed.op != OpEq && parsed.op != OpIn) || !strings.HasPrefix(key, "@") && !validScalar(key, op, parsed.value, negate) {
+	if (negate && parsed.op != OpEq && parsed.op != OpIn) || !strings.HasPrefix(key, "@") && !validScalar(FindKnownField(key, fields).policy, op, parsed.value, negate) {
 		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Invalid value or unsupported operator for " + key})
 		return
+	}
+	if strings.HasPrefix(key, "@") && (op == OpLt || op == OpLte || op == OpGt || op == OpGte) {
+		v, err := strconv.ParseFloat(parsed.value, 64)
+		if !decimalNumber.MatchString(parsed.value) || err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Attribute comparison requires a finite number"})
+			return
+		}
 	}
 	if strings.HasPrefix(key, "@") && !isValidAttrOp(op) {
 		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Operator \"" + string(op) + "\" not supported on \"" + key + "\" — supported: eq/neq/contains/regex/gt/gte/lt/lte/exists/not_exists"})
 		return
 	}
-	r.Filters = append(r.Filters, Filter{Field: key, Op: op, Value: parsed.value})
+	r.Filters = append(r.Filters, Filter{Field: key, Op: op, Value: parsed.value, Values: parsed.values})
 }
 
 type parsedValue struct {
-	op    FilterOp
-	value string
+	op     FilterOp
+	value  string
+	values []string
 }
 
 func parseValue(raw string) (*parsedValue, string) {
 	if len(raw) >= 2 && strings.HasPrefix(raw, `"`) && strings.HasSuffix(raw, `"`) {
-		inner := raw[1 : len(raw)-1]
+		inner := unescapeLiteral(raw[1 : len(raw)-1])
 		if inner == "" {
 			return nil, "Could not parse value"
 		}
@@ -145,10 +182,10 @@ func parseValue(raw string) (*parsedValue, string) {
 		if len(parts) == 0 {
 			return nil, "Could not parse value"
 		}
-		return &parsedValue{op: OpIn, value: strings.Join(parts, ",")}, ""
+		return &parsedValue{op: OpIn, value: strings.Join(parts, ","), values: parts}, ""
 	}
 	if len(raw) > 2 && strings.HasPrefix(raw, "*") && strings.HasSuffix(raw, "*") {
-		return &parsedValue{op: OpContains, value: raw[1 : len(raw)-1]}, ""
+		return &parsedValue{op: OpContains, value: unescapeLiteral(raw[1 : len(raw)-1])}, ""
 	}
 	if len(raw) > 2 && strings.HasPrefix(raw, "/") && strings.HasSuffix(raw, "/") {
 		pattern := strings.ReplaceAll(raw[1:len(raw)-1], `\/`, `/`)
@@ -185,8 +222,7 @@ func effectiveOp(op FilterOp, negate bool) FilterOp {
 		return OpNeq
 	case OpIn:
 		return OpNotIn
-	case OpContains:
-		return OpNotContains
+
 	default:
 		return op
 	}
@@ -211,43 +247,50 @@ func isValidField(key string, fields []KnownField) bool {
 
 // splitOR splits on " OR " (case-insensitive), trims, and drops empty parts.
 func splitOR(s string) []string {
-	// Use a case-insensitive split.
 	var parts []string
-	remaining := s
-	for {
-		idx := indexOR(remaining)
-		if idx < 0 {
-			p := strings.TrimSpace(remaining)
-			if p != "" {
-				parts = append(parts, p)
-			}
-			break
+	quoted := false
+	start := 0
+	for i := 0; i <= len(s); i++ {
+		if i < len(s) && s[i] == '\\' && i+1 < len(s) {
+			i++
+			continue
 		}
-		p := strings.TrimSpace(remaining[:idx])
-		if p != "" {
-			parts = append(parts, p)
+		if i < len(s) && s[i] == '"' {
+			quoted = !quoted
+			continue
 		}
-		remaining = remaining[idx+4:] // len(" OR ") == 4
+		if i < len(s) && (quoted || i+4 > len(s) || !strings.EqualFold(s[i:i+4], " OR ")) {
+			continue
+		}
+		part := strings.TrimSpace(s[start:i])
+		if len(part) >= 2 && part[0] == '"' && part[len(part)-1] == '"' {
+			part = unescapeLiteral(part[1 : len(part)-1])
+		}
+		if part == "" || quoted {
+			return nil
+		}
+		parts = append(parts, part)
+		i += 3
+		start = i + 1
 	}
 	return parts
 }
 
-func indexOR(s string) int {
-	lower := strings.ToLower(s)
-	return strings.Index(lower, " or ")
+var decimalNumber = regexp.MustCompile("^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$")
+
+func boolValue(f Filter) bool {
+	return (strings.EqualFold(f.Value, "true") || f.Value == "1") != (f.Op == OpNeq)
 }
 
-func validScalar(key string, op FilterOp, value string, negate bool) bool {
-	switch key {
-	case "duration_ms":
-		n, err := strconv.ParseFloat(value, 64)
-		ns := n * 1e6
-		return !negate && (op == OpEq || op == OpGt || op == OpGte || op == OpLt || op == OpLte) && err == nil && ns >= 0 && ns < 1<<53 && !(op == OpGt && ns == 1<<53-1) && math.Trunc(ns) == ns && !(op == OpLt && ns == 0)
-	case "has_error":
+func validScalar(policy fieldPolicy, op FilterOp, value string, negate bool) bool {
+	switch policy {
+	case duration:
+		return !negate
+	case boolean:
 		return (op == OpEq || op == OpNeq) && (strings.EqualFold(value, "true") || strings.EqualFold(value, "false") || value == "1" || value == "0")
-	case "service", "status", "host", "severity_text":
+	case excludable:
 		return op == OpEq || op == OpIn || op == OpNeq || op == OpNotIn
-	case "trace_id", "span_id", "body":
+	case exact:
 		return op == OpEq
 	default:
 		return op == OpEq || op == OpIn

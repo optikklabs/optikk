@@ -52,6 +52,9 @@ func newMetricsListCmd(app *App) *cobra.Command {
 
 			headers := []string{"NAME", "TYPE", "UNIT", "DESCRIPTION"}
 			return output.WriteItems(out, headers, resp.Items, func(m queryclient.MetricNameEntry) []string {
+				if m.Incompatible {
+					return []string{m.Name, "mixed", "", "Incompatible metric definitions"}
+				}
 				return []string{m.Name, m.Type, m.Unit, m.Description}
 			})
 		},
@@ -90,6 +93,9 @@ func newMetricsQueryCmd(app *App) *cobra.Command {
 				}
 				for _, entry := range names.Items {
 					if entry.Name == metric {
+						if entry.Incompatible {
+							return clierr.New(clierr.Usage, "incompatible metric definitions", "select a metric with consistent type, unit and temporality")
+						}
 						aggregation = "avg"
 						if entry.Temporality == "Cumulative" && entry.IsMonotonic {
 							aggregation = "rate"
@@ -104,7 +110,7 @@ func newMetricsQueryCmd(app *App) *cobra.Command {
 			req := queryclient.MetricsQueryRequest{
 				StartMs: startMs,
 				EndMs:   endMs,
-				Step:      step,
+				Step:    step,
 				Queries: []queryclient.MetricQuery{
 					{
 						ID:          "a",
@@ -119,7 +125,7 @@ func newMetricsQueryCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 

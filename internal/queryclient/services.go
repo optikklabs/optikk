@@ -21,13 +21,13 @@ type ServiceNode struct {
 
 // ServiceEdge is a directed call between two services.
 type ServiceEdge struct {
-	Source       string   `json:"source"`
-	Target       string   `json:"target"`
-	CallCount    int64    `json:"callCount"`
-	ErrorCount   int64    `json:"errorCount"`
-	ErrorRate    *float64 `json:"errorRate"`
-	P50Ms        float64  `json:"p50Ms"`
-	P95Ms        float64  `json:"p95Ms"`
+	Source     string   `json:"source"`
+	Target     string   `json:"target"`
+	CallCount  int64    `json:"callCount"`
+	ErrorCount int64    `json:"errorCount"`
+	ErrorRate  *float64 `json:"errorRate"`
+	P50Ms      float64  `json:"p50Ms"`
+	P95Ms      float64  `json:"p95Ms"`
 }
 
 // TopologyResponse wraps the service dependency graph.
@@ -54,7 +54,7 @@ type ServiceREDMetric struct {
 
 // GetTopology returns the service dependency graph for the range.
 func (c *Client) GetTopology(ctx context.Context, startMs, endMs int64, service string) (*TopologyResponse, error) {
-	params := rangeParams(startMs, endMs)
+	params := RangeParams(startMs, endMs)
 	if service != "" {
 		params.Set("service", service)
 	}
@@ -78,7 +78,7 @@ func (c *Client) ListFleetServices(ctx context.Context, startMs, endMs int64) ([
 	return resp.Services, nil
 }
 
-func rangeParams(startMs, endMs int64) url.Values {
+func RangeParams(startMs, endMs int64) url.Values {
 	return url.Values{
 		"startMs": {strconv.FormatInt(startMs, 10)},
 		"endMs":   {strconv.FormatInt(endMs, 10)},

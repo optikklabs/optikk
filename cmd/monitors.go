@@ -113,7 +113,7 @@ func newMonitorsGetCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(mon)
+			return out.WriteDocument(mon)
 		},
 	}
 }
@@ -144,7 +144,7 @@ func newMonitorsCreateCmd(app *App) *cobra.Command {
 				return err
 			}
 			out.Msg("✓ Created monitor %d: %s", mon.ID, mon.Name)
-			return out.WriteJSON(mon)
+			return out.WriteDocument(mon)
 		},
 	}
 
@@ -184,7 +184,7 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 				return err
 			}
 			out.Msg("✓ Updated monitor %d: %s", mon.ID, mon.Name)
-			return out.WriteJSON(mon)
+			return out.WriteDocument(mon)
 		},
 	}
 
@@ -357,7 +357,7 @@ func newMonitorsTestCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(result)
+			return out.WriteDocument(result)
 		},
 	}
 	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")

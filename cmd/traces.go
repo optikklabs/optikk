@@ -2,13 +2,13 @@ package cmd
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"time"
 
 	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/clitime"
 	"github.com/optikklabs/optikk/internal/dsl"
-	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -55,7 +55,7 @@ func newTraceAnalysisCmd(app *App, use, short, field string) *cobra.Command {
 				return err
 			}
 			if detail, ok := resp.(map[string]any); ok {
-				return out.WriteJSON(detail[field])
+				return out.WriteDocument(detail[field])
 			}
 			return fmt.Errorf("trace detail response does not contain %s", field)
 		},
@@ -82,7 +82,7 @@ func newTracesRelatedCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			params := rangeValues(startMs, endMs)
+			params := queryclient.RangeParams(startMs, endMs)
 			params.Set("service", service)
 			params.Set("operation", operation)
 			params.Set("limit", fmt.Sprintf("%d", limit))
@@ -90,7 +90,7 @@ func newTracesRelatedCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -123,8 +123,8 @@ func newTracesSearchCmd(app *App) *cobra.Command {
 			req := queryclient.TracesQueryRequest{
 				StartMs: startMs,
 				EndMs:   endMs,
-				Limit:     limit,
-				Cursor:    cursor,
+				Limit:   limit,
+				Cursor:  cursor,
 			}
 
 			if query != "" {
@@ -140,8 +140,8 @@ func newTracesSearchCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"TRACE ID", "SERVICE", "OPERATION", "STATUS", "DURATION", "SPANS", "TIME"}
-			return output.WriteItems(out, headers, resp.Results, func(t queryclient.Trace) []string {
-				dur := time.Duration(t.DurationMs * float64(time.Millisecond))
+			return writePage(out, headers, resp, func(t queryclient.Trace) []string {
+				dur := time.Duration(math.Round(t.DurationMs * float64(time.Millisecond)))
 				return []string{
 					t.TraceID,
 					t.RootService,
@@ -149,7 +149,7 @@ func newTracesSearchCmd(app *App) *cobra.Command {
 					t.RootStatus,
 					dur.String(),
 					fmt.Sprintf("%d", t.SpanCount),
-					time.UnixMilli(int64(t.StartMs)).Format("15:04:05"),
+					time.UnixMilli(t.StartMs).Format("15:04:05"),
 				}
 			})
 		},
@@ -178,7 +178,7 @@ func newTracesGetCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -213,7 +213,7 @@ func newTracesTrendCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 
@@ -251,7 +251,7 @@ func newTracesFacetsCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
 	addRangeFlags(cmd, &from, &to)
@@ -277,11 +277,11 @@ func newTraceRangeSubresourceCmd(app *App, use, short string, path func([]string
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), path(args), rangeValues(startMs, endMs))
+		result, err := client.GetJSON(cmd.Context(), path(args), queryclient.RangeParams(startMs, endMs))
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd
@@ -302,7 +302,7 @@ func newTracesCompareCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(map[string]any{"left": left, "right": right})
+		return out.WriteDocument(map[string]any{"left": left, "right": right})
 	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd

@@ -85,7 +85,7 @@ func newSaturationJSONCmd(app *App, use, short string, fn func(*queryclient.Clie
 			if err != nil {
 				return err
 			}
-			return out.WriteJSON(resp)
+			return out.WriteDocument(resp)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
@@ -164,7 +164,7 @@ func newDatabaseQueriesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().IntVar(&limit, "limit", 100, "max results")
@@ -186,13 +186,13 @@ func newDatabaseCatalogueCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		params.Set("dbSystem", dbSystem)
 		result, err := client.GetJSON(cmd.Context(), "/v1/saturation/database/query-performance/catalogue", params)
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringVar(&dbSystem, "db-system", "", "database system (required)")
@@ -214,7 +214,7 @@ func newDatabaseSeriesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		params.Set("dbSystem", dbSystem)
 		params.Set("limit", strconv.Itoa(limit))
 		if collection != "" {
@@ -226,7 +226,7 @@ func newDatabaseSeriesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringVar(&dbSystem, "db-system", "", "database system (required)")
@@ -249,7 +249,7 @@ func newDatabaseDetailCmd(app *App, use, short, suffix string, withLimit bool) *
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		params.Set("queryHash", args[0])
 		filters.addValues(params)
 		if withLimit {
@@ -259,7 +259,7 @@ func newDatabaseDetailCmd(app *App, use, short, suffix string, withLimit bool) *
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	filters.addFlags(cmd)
@@ -276,11 +276,11 @@ func newSaturationRangeGetCmd(app *App, use, short, path string) *cobra.Command 
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), path, rangeValues(startMs, endMs))
+		result, err := client.GetJSON(cmd.Context(), path, queryclient.RangeParams(startMs, endMs))
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	return cmd
@@ -294,13 +294,13 @@ func newSaturationFilteredCmd(app *App, use, short, path string) *cobra.Command 
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		filters.addValues(params)
 		result, err := client.GetJSON(cmd.Context(), path, params)
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	filters.addFlags(cmd)
@@ -314,7 +314,7 @@ func newKafkaReadCmd(app *App, use, short, path, filterName string) *cobra.Comma
 		if err != nil {
 			return err
 		}
-		params := rangeValues(startMs, endMs)
+		params := queryclient.RangeParams(startMs, endMs)
 		if filter != "" {
 			params.Set(filterName, filter)
 		}
@@ -322,7 +322,7 @@ func newKafkaReadCmd(app *App, use, short, path, filterName string) *cobra.Comma
 		if err != nil {
 			return err
 		}
-		return out.WriteJSON(result)
+		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringVar(&filter, filterName, "", filterName+" filter")
