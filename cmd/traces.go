@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/clitime"
 	"github.com/optikklabs/optikk/internal/dsl"
 	"github.com/optikklabs/optikk/internal/output"
@@ -120,14 +121,17 @@ func newTracesSearchCmd(app *App) *cobra.Command {
 			}
 
 			req := queryclient.TracesQueryRequest{
-				StartTime: startMs,
-				EndTime:   endMs,
+				StartMs: startMs,
+				EndMs:   endMs,
 				Limit:     limit,
 				Cursor:    cursor,
 			}
 
 			if query != "" {
-				req.TraceFilters = parseTraceDSL(cmd, query)
+				req.TraceFilters, err = parseFilters(query, dsl.TraceKnownFields, dsl.MapToTraceFilters)
+				if err != nil {
+					return err
+				}
 			}
 
 			resp, err := client.SearchTraces(cmd.Context(), req)
@@ -195,11 +199,14 @@ func newTracesTrendCmd(app *App) *cobra.Command {
 			}
 
 			req := queryclient.TracesTrendRequest{
-				StartTime: startMs,
-				EndTime:   endMs,
+				StartMs: startMs,
+				EndMs:   endMs,
 			}
 			if query != "" {
-				req.TraceFilters = parseTraceDSL(cmd, query)
+				req.TraceFilters, err = parseFilters(query, dsl.TraceKnownFields, dsl.MapToTraceFilters)
+				if err != nil {
+					return err
+				}
 			}
 
 			resp, err := client.TraceTrend(cmd.Context(), req)
@@ -216,12 +223,14 @@ func newTracesTrendCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-func parseTraceDSL(cmd *cobra.Command, query string) dsl.TraceFilters {
-	result := dsl.Parse(query, dsl.TraceKnownFields)
-	for _, e := range result.Errors {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s (at offset %d)\n", e.Message, e.Offset)
+func parseFilters[T any](q string, fields []dsl.KnownField, convert func([]dsl.Filter) T) (T, error) {
+	r := dsl.Parse(q, fields)
+	if len(r.Errors) > 0 {
+		var zero T
+		e := r.Errors[0]
+		return zero, clierr.New(clierr.Usage, fmt.Sprintf("%s (offset %d)", e.Message, e.Offset), "")
 	}
-	return dsl.MapToTraceFilters(result.Filters)
+	return convert(r.Filters), nil
 }
 
 func newTracesFacetsCmd(app *App) *cobra.Command {
@@ -231,9 +240,12 @@ func newTracesFacetsCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		req := queryclient.TracesTrendRequest{StartTime: startMs, EndTime: endMs}
+		req := queryclient.TracesTrendRequest{StartMs: startMs, EndMs: endMs}
 		if query != "" {
-			req.TraceFilters = parseTraceDSL(cmd, query)
+			req.TraceFilters, err = parseFilters(query, dsl.TraceKnownFields, dsl.MapToTraceFilters)
+			if err != nil {
+				return err
+			}
 		}
 		result, err := client.TraceFacets(cmd.Context(), req)
 		if err != nil {

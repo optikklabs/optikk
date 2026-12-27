@@ -14,7 +14,7 @@ func newVerifyCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "verify",
 		Short: "Check that telemetry is arriving for your tenant",
-		Long: "Queries the ingestion summary for the window and reports per-signal record\n" +
+		Long: "Queries persisted signals by event time (up to 48h) and reports per-signal record\n" +
 			"counts. Exits 0 when data is flowing, 1 when the window is empty — loop on\n" +
 			"it after onboarding until your first telemetry lands.",
 		Example: "  optikk verify --from 15m",
@@ -24,14 +24,14 @@ func newVerifyCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			totals, err := client.IngestionSummary(cmd.Context(), startMs, endMs)
+			totals, err := client.Verify(cmd.Context(), startMs, endMs)
 			if err != nil {
 				return err
 			}
 			doc := verifyDoc{
 				OK:   totals.Records > 0,
-				From: time.UnixMilli(startMs).UTC().Format(time.RFC3339),
-				To:   time.UnixMilli(endMs).UTC().Format(time.RFC3339),
+				From: time.UnixMilli(startMs).UTC().Format(time.RFC3339Nano),
+				To:   time.UnixMilli(endMs).UTC().Format(time.RFC3339Nano),
 				Records: verifyRecords{
 					Spans: totals.Spans, Logs: totals.Logs,
 					Metrics: totals.MetricDatapoints, Total: totals.Records,

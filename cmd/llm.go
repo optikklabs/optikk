@@ -46,7 +46,7 @@ func newLLMTracesCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			body := map[string]any{"startTime": startMs, "endTime": endMs, "limit": limit}
+			body := map[string]any{"startMs": startMs, "endMs": endMs, "limit": limit}
 			if cursor != "" {
 				body["cursor"] = cursor
 			}
@@ -274,7 +274,7 @@ func newLLMRangePostListCmd(app *App, use, short, path string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		result, err := client.PostJSON(cmd.Context(), path, map[string]any{"startTime": startMs, "endTime": endMs, "limit": limit})
+		result, err := client.PostJSON(cmd.Context(), path, map[string]any{"startMs": startMs, "endMs": endMs, "limit": limit})
 		if err != nil {
 			return err
 		}
@@ -286,18 +286,23 @@ func newLLMRangePostListCmd(app *App, use, short, path string) *cobra.Command {
 }
 
 func newLLMRangeDetailCmd(app *App, use, short string, path func([]string) string) *cobra.Command {
-	var from, to string
+	var from, to, cursor string
 	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), path(args), rangeValues(startMs, endMs))
+		params := rangeValues(startMs, endMs)
+		if cursor != "" {
+			params.Set("cursor", cursor)
+		}
+		result, err := client.GetJSON(cmd.Context(), path(args), params)
 		if err != nil {
 			return err
 		}
 		return out.WriteJSON(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
+	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue from pageInfo.nextCursor")
 	return cmd
 }

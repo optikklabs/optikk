@@ -57,9 +57,9 @@ func newSaturationDBSystemsCmd(app *App) *cobra.Command {
 					s.System,
 					s.Category,
 					fmt.Sprintf("%d", s.QueryCount),
-					fmt.Sprintf("%.1f", s.AvgLatencyMs),
-					fmt.Sprintf("%.1f", s.P95LatencyMs),
-					fmt.Sprintf("%.2f", s.ErrorRate),
+					fmt.Sprintf("%.1f", s.AvgMs),
+					fmt.Sprintf("%.1f", s.P95Ms),
+					formatOptional("%.2f", s.ErrorRate),
 					fmt.Sprintf("%d", s.ActiveConnections),
 				}
 			})
@@ -129,7 +129,7 @@ func newDatabaseQueriesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		body := map[string]any{"startTime": startMs, "endTime": endMs, "limit": limit}
+		body := map[string]any{"startMs": startMs, "endMs": endMs, "limit": limit}
 		if cursor != "" {
 			body["cursor"] = cursor
 		}

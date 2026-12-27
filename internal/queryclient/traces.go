@@ -9,25 +9,32 @@ import (
 
 // TracesQueryRequest mirrors query/internal/modules/traces/explorer.QueryRequest.
 type TracesQueryRequest struct {
-	StartTime int64  `json:"startTime"`
-	EndTime   int64  `json:"endTime"`
-	Limit     int    `json:"limit"`
-	Cursor    string `json:"cursor,omitempty"`
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+	Limit   int    `json:"limit"`
+	Cursor  string `json:"cursor,omitempty"`
 
 	dsl.TraceFilters
 }
 
 // Trace is a single trace search result.
 type Trace struct {
-	TraceID       string   `json:"traceId"`
-	RootService   string   `json:"rootService"`
-	RootOperation string   `json:"rootOperation"`
-	RootStatus    string   `json:"rootStatus"`
-	StartMs       uint64   `json:"startMs"`
-	DurationMs    float64  `json:"durationMs"`
-	SpanCount     uint32   `json:"spanCount"`
-	HasError      bool     `json:"hasError"`
-	ServiceSet    []string `json:"serviceSet,omitempty"`
+	Incomplete     bool     `json:"incomplete,omitempty"`
+	TraceID        string   `json:"traceId"`
+	StartMs        int64    `json:"startMs"`
+	EndMs          int64    `json:"endMs"`
+	DurationMs     float64  `json:"durationMs"`
+	RootService    string   `json:"rootService"`
+	RootOperation  string   `json:"rootOperation"`
+	RootStatus     string   `json:"rootStatus,omitempty"`
+	RootHTTPMethod string   `json:"rootHttpMethod,omitempty"`
+	RootHTTPStatus string   `json:"rootHttpStatus,omitempty"`
+	RootEndpoint   string   `json:"rootEndpoint,omitempty"`
+	Environment    string   `json:"environment,omitempty"`
+	SpanCount      uint32   `json:"spanCount"`
+	HasError       bool     `json:"hasError"`
+	ErrorCount     uint32   `json:"errorCount"`
+	ServiceSet     []string `json:"serviceSet"`
 }
 
 // PageInfo carries cursor-based pagination state.
@@ -45,8 +52,8 @@ type TracesQueryResponse struct {
 
 // TracesTrendRequest mirrors query/internal/modules/traces/explorer.TrendRequest.
 type TracesTrendRequest struct {
-	StartTime int64 `json:"startTime"`
-	EndTime   int64 `json:"endTime"`
+	StartMs int64 `json:"startMs"`
+	EndMs   int64 `json:"endMs"`
 
 	dsl.TraceFilters
 }

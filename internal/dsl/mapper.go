@@ -17,9 +17,10 @@ type TraceFilters struct {
 	Statuses      []string     `json:"statuses,omitempty"`
 	Environments  []string     `json:"environments,omitempty"`
 	PeerServices  []string     `json:"peerServices,omitempty"`
+	ExceptionType []string     `json:"exceptionTypes,omitempty"`
 	TraceID       string       `json:"traceId,omitempty"`
-	MinDurationNs int64        `json:"minDurationNs,omitempty"`
-	MaxDurationNs int64        `json:"maxDurationNs,omitempty"`
+	MinDurationMs *float64     `json:"minDurationMs,omitempty"`
+	MaxDurationMs *float64     `json:"maxDurationMs,omitempty"`
 	HasError      *bool        `json:"hasError,omitempty"`
 	Search        string       `json:"search,omitempty"`
 	Attributes    []AttrFilter `json:"attributes,omitempty"`
@@ -86,19 +87,26 @@ func MapToTraceFilters(filters []Filter) TraceFilters {
 			addStrings(&tf.Environments, f)
 		case "peer_service":
 			addStrings(&tf.PeerServices, f)
+		case "exception_type":
+			addStrings(&tf.ExceptionType, f)
 		case "trace_id":
 			tf.TraceID = f.Value
 		case "duration_ms":
 			ms, _ := strconv.ParseFloat(f.Value, 64)
-			ns := int64(ms * 1e6)
 			switch f.Op {
 			case OpGte, OpGt:
-				tf.MinDurationNs = ns
+				if f.Op == OpGt {
+					ms += 1e-6
+				}
+				tf.MinDurationMs = &ms
 			case OpLte, OpLt:
-				tf.MaxDurationNs = ns
+				if f.Op == OpLt {
+					ms -= 1e-6
+				}
+				tf.MaxDurationMs = &ms
 			case OpEq:
-				tf.MinDurationNs = ns
-				tf.MaxDurationNs = ns
+				tf.MinDurationMs = &ms
+				tf.MaxDurationMs = &ms
 			}
 		case "has_error":
 			b := strings.EqualFold(f.Value, "true") || f.Value == "1"
@@ -127,7 +135,7 @@ func MapToLogFilters(filters []Filter) LogFilters {
 		switch f.Field {
 		case "search":
 			lf.Search = appendSearch(lf.Search, f.Value)
-		case "service_name":
+		case "service":
 			mapStringFilter(f, &lf.Services, &lf.ExcludeServices)
 		case "severity_text":
 			mapStringFilter(f, &lf.Severities, &lf.ExcludeSeverities)

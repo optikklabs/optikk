@@ -53,8 +53,8 @@ func readJSONInput(cmd *cobra.Command, file string) (any, error) {
 
 func rangeValues(startMs, endMs int64) url.Values {
 	return url.Values{
-		"startTime": {strconv.FormatInt(startMs, 10)},
-		"endTime":   {strconv.FormatInt(endMs, 10)},
+		"startMs": {strconv.FormatInt(startMs, 10)},
+		"endMs":   {strconv.FormatInt(endMs, 10)},
 	}
 }
 

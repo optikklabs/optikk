@@ -45,12 +45,12 @@ func (c *Client) ListMonitors(ctx context.Context, status, monType, priority, se
 	}
 	path := "/v1/monitors?" + params.Encode()
 	var resp struct {
-		Items []Monitor `json:"items"`
+		Results []Monitor `json:"results"`
 	}
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}
-	return resp.Items, nil
+	return resp.Results, nil
 }
 
 // GetMonitor returns a single monitor.

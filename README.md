@@ -271,7 +271,7 @@ JSON-backed create/update commands accept `--file <path>` or `--file -` for `std
 - Exact match / negation: `service:api`, `-status:OK`
 - Attribute filters: `@env:prod`, `-@env:dev`
 - Attribute presence: `@env:*` (`exists`), `-@env:*` (`not_exists`)
-- Substring & regex: `@route:*checkout*`, `@route:/^\/api/`
+- Substring & regex: `@route:*checkout*`, `@route:/^\/api/` (escape literal `/` inside `/.../` as `\/`)
 - Numeric comparisons: `duration_ms:>250`, `@latency:>=100`
 
 Unsupported attribute operators (such as `in`, `not_in`, `not_contains`) are rejected at parse time to match the query API contract.

@@ -204,9 +204,11 @@ func (c *Client) CreateUser(ctx context.Context, req CreateUserRequest) (User, e
 
 // ListUsers returns the caller's tenant members (admin-gated).
 func (c *Client) ListUsers(ctx context.Context) ([]User, error) {
-	var users []User
-	err := c.do(ctx, "GET", "/v1/users", nil, &users)
-	return users, err
+	var resp struct {
+		Items []User `json:"items"`
+	}
+	err := c.do(ctx, "GET", "/v1/users", nil, &resp)
+	return resp.Items, err
 }
 
 // UpdateUserRole changes a tenant member's role (admin-gated).

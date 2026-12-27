@@ -8,15 +8,15 @@ import (
 
 // ErrorGroup mirrors query/internal/modules/services/errors.ErrorGroup.
 type ErrorGroup struct {
-	GroupID           string `json:"groupId"`
-	ServiceName       string `json:"service"`
-	OperationName     string `json:"operation"`
-	StatusMessage     string `json:"statusMessage"`
-	HTTPStatusCode    int    `json:"httpStatusCode"`
-	ErrorCount        int64  `json:"errorCount"`
-	LastOccurrenceMs  int64  `json:"lastOccurrenceMs"`
-	FirstOccurrenceMs int64  `json:"firstOccurrenceMs"`
-	SampleTraceID     string `json:"sampleTraceId"`
+	GroupID           string  `json:"groupId"`
+	ServiceName       string  `json:"service"`
+	OperationName     string  `json:"operation"`
+	StatusMessage     string  `json:"statusMessage"`
+	HTTPStatus        *uint16 `json:"httpStatus"`
+	ErrorCount        int64   `json:"errorCount"`
+	LastOccurrenceMs  int64   `json:"lastOccurrenceMs"`
+	FirstOccurrenceMs int64   `json:"firstOccurrenceMs"`
+	SampleTraceID     string  `json:"sampleTraceId"`
 }
 
 // ErrorPageInfo is the errors module's cursor pagination (distinct from the
@@ -35,14 +35,14 @@ type PaginatedErrorGroups struct {
 
 // ErrorGroupDetail mirrors the group-detail response.
 type ErrorGroupDetail struct {
-	GroupID           string `json:"groupId"`
-	ServiceName       string `json:"service"`
-	OperationName     string `json:"operation"`
-	HTTPStatusCode    int    `json:"httpStatusCode"`
-	ErrorCount        int64  `json:"errorCount"`
-	LastOccurrenceMs  int64  `json:"lastOccurrenceMs"`
-	FirstOccurrenceMs int64  `json:"firstOccurrenceMs"`
-	ExceptionType     string `json:"exceptionType,omitempty"`
+	GroupID           string  `json:"groupId"`
+	ServiceName       string  `json:"service"`
+	OperationName     string  `json:"operation"`
+	HTTPStatus        *uint16 `json:"httpStatus"`
+	ErrorCount        int64   `json:"errorCount"`
+	LastOccurrenceMs  int64   `json:"lastOccurrenceMs"`
+	FirstOccurrenceMs int64   `json:"firstOccurrenceMs"`
+	ExceptionType     string  `json:"exceptionType,omitempty"`
 }
 
 // ErrorGroupTrace is one trace occurrence within a group.
@@ -51,7 +51,7 @@ type ErrorGroupTrace struct {
 	SpanID      string  `json:"spanId"`
 	TimestampMs int64   `json:"timestampMs"`
 	DurationMs  float64 `json:"durationMs"`
-	StatusCode  string  `json:"statusCode"`
+	Status      string  `json:"status"`
 }
 
 // PaginatedErrorTraces wraps a group's trace listing page.
@@ -68,30 +68,26 @@ type ErrorLatestOccurrence struct {
 	SpanID         string  `json:"spanId"`
 	TimestampMs    int64   `json:"timestampMs"`
 	DurationMs     float64 `json:"durationMs"`
-	Message        string    `json:"message"`
-	Stacktrace     string    `json:"stacktrace,omitempty"`
-	HTTPMethod     string    `json:"httpMethod"`
-	HTTPRoute      string    `json:"httpRoute"`
-	HTTPStatusCode string    `json:"httpStatusCode"`
-	ServiceVersion string    `json:"serviceVersion"`
-	Environment    string    `json:"environment"`
-	Pod            string    `json:"pod"`
-	Host           string    `json:"host"`
+	StatusMessage  string  `json:"statusMessage"`
+	Stacktrace     string  `json:"stacktrace,omitempty"`
+	HTTPMethod     string  `json:"httpMethod"`
+	HTTPRoute      string  `json:"httpRoute"`
+	HTTPStatus     *uint16 `json:"httpStatus"`
+	ServiceVersion string  `json:"serviceVersion"`
+	Environment    string  `json:"environment"`
+	Pod            string  `json:"pod"`
+	Host           string  `json:"host"`
 }
 
-// ErrorTimeSeriesPoint is one bucket of a group's error-rate series.
+// ErrorTimeSeriesPoint is one bucket of a group's error-count series.
 type ErrorTimeSeriesPoint struct {
-	ServiceName  string  `json:"service"`
-	TimestampMs  int64   `json:"timestampMs"`
-	RequestCount int64   `json:"requestCount"`
-	ErrorCount   int64   `json:"errorCount"`
-	ErrorRate    float64 `json:"errorRate"`
-	AvgLatency   float64 `json:"avgLatency"`
+	TimestampMs int64 `json:"timestampMs"`
+	ErrorCount  int64 `json:"errorCount"`
 }
 
 // ListErrorGroups returns the tenant's error groups for the range.
 func (c *Client) ListErrorGroups(ctx context.Context, startMs, endMs int64, service string, limit int, cursor string) (*PaginatedErrorGroups, error) {
-	body := map[string]any{"startTime": startMs, "endTime": endMs, "limit": limit}
+	body := map[string]any{"startMs": startMs, "endMs": endMs, "limit": limit}
 	if service != "" {
 		body["services"] = []string{service}
 	}
@@ -108,7 +104,7 @@ func (c *Client) ListErrorGroups(ctx context.Context, startMs, endMs int64, serv
 // GetErrorGroupDetail returns one group's aggregate detail.
 func (c *Client) GetErrorGroupDetail(ctx context.Context, startMs, endMs int64, groupID string) (*ErrorGroupDetail, error) {
 	var resp ErrorGroupDetail
-	path := fmt.Sprintf("/v1/errors/groups/%s?startTime=%d&endTime=%d", url.PathEscape(groupID), startMs, endMs)
+	path := fmt.Sprintf("/v1/errors/groups/%s?startMs=%d&endMs=%d", url.PathEscape(groupID), startMs, endMs)
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}
@@ -117,7 +113,7 @@ func (c *Client) GetErrorGroupDetail(ctx context.Context, startMs, endMs int64, 
 
 // GetErrorGroupTraces returns trace occurrences for a group.
 func (c *Client) GetErrorGroupTraces(ctx context.Context, startMs, endMs int64, groupID string, limit int, cursor string) (*PaginatedErrorTraces, error) {
-	path := fmt.Sprintf("/v1/errors/groups/%s/traces?startTime=%d&endTime=%d&limit=%d",
+	path := fmt.Sprintf("/v1/errors/groups/%s/traces?startMs=%d&endMs=%d&limit=%d",
 		url.PathEscape(groupID), startMs, endMs, limit)
 	if cursor != "" {
 		path += "&cursor=" + url.QueryEscape(cursor)
@@ -129,21 +125,23 @@ func (c *Client) GetErrorGroupTraces(ctx context.Context, startMs, endMs int64, 
 	return &resp, nil
 }
 
-// GetErrorGroupTimeseries returns a group's error-rate series.
+// GetErrorGroupTimeseries returns a group's error-count series.
 func (c *Client) GetErrorGroupTimeseries(ctx context.Context, startMs, endMs int64, groupID string) ([]ErrorTimeSeriesPoint, error) {
-	var resp []ErrorTimeSeriesPoint
-	path := fmt.Sprintf("/v1/errors/groups/%s/timeseries?startTime=%d&endTime=%d", url.PathEscape(groupID), startMs, endMs)
+	var resp struct {
+		Items []ErrorTimeSeriesPoint `json:"items"`
+	}
+	path := fmt.Sprintf("/v1/errors/groups/%s/timeseries?startMs=%d&endMs=%d", url.PathEscape(groupID), startMs, endMs)
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}
-	return resp, nil
+	return resp.Items, nil
 }
 
 // GetErrorGroupLatest returns the group's most recent occurrence, with
 // message and stacktrace.
 func (c *Client) GetErrorGroupLatest(ctx context.Context, startMs, endMs int64, groupID string) (*ErrorLatestOccurrence, error) {
 	var resp ErrorLatestOccurrence
-	path := fmt.Sprintf("/v1/errors/groups/%s/latest-occurrence?startTime=%d&endTime=%d", url.PathEscape(groupID), startMs, endMs)
+	path := fmt.Sprintf("/v1/errors/groups/%s/latest-occurrence?startMs=%d&endMs=%d", url.PathEscape(groupID), startMs, endMs)
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}

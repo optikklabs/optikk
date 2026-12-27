@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/optikklabs/optikk/internal/clitime"
@@ -35,17 +34,22 @@ func newLogsCmd(app *App) *cobra.Command {
 // pivot used when investigating a failing request.
 func newLogsTraceCmd(app *App) *cobra.Command {
 	var limit int
+	var from, to string
 	cmd := &cobra.Command{
 		Use:     "trace <trace-id>",
 		Short:   "Show all logs for a trace",
-		Example: "  optikk logs trace 4bf92f3577b34da6a3ce929d0e0e4736",
+		Example: "  optikk logs trace 4bf92f3577b34da6a3ce929d0e0e4736 --from 1h",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
-			logs, err := client.LogsByTrace(cmd.Context(), args[0], limit)
+			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
+			if err != nil {
+				return err
+			}
+			logs, err := client.LogsByTrace(cmd.Context(), args[0], startMs, endMs, limit)
 			if err != nil {
 				return err
 			}
@@ -53,6 +57,7 @@ func newLogsTraceCmd(app *App) *cobra.Command {
 				[]string{"TIMESTAMP", "SERVICE", "SEVERITY", "BODY"}, logs, logRow)
 		},
 	}
+	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().IntVar(&limit, "limit", 1000, "max results (server caps at 5000)")
 	return cmd
 }
@@ -64,21 +69,11 @@ func logRow(l queryclient.Log) []string {
 		body = body[:117] + "..."
 	}
 	return []string{
-		formatLogTimestamp(l.Timestamp),
-		l.ServiceName,
+		time.UnixMilli(l.TimestampMs).Format("15:04:05.000"),
+		l.Service,
 		l.SeverityText,
 		body,
 	}
-}
-
-func formatLogTimestamp(value string) string {
-	if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
-		return parsed.Format("15:04:05.000")
-	}
-	if ns, err := strconv.ParseInt(value, 10, 64); err == nil {
-		return time.Unix(0, ns).Format("15:04:05.000")
-	}
-	return value
 }
 
 // newLogsAggCmd builds a DSL-filtered log aggregation command emitting raw JSON.
@@ -93,13 +88,12 @@ func newLogsAggCmd(app *App, use, short string, fn func(*queryclient.Client, con
 			if err != nil {
 				return err
 			}
-			req := queryclient.LogsRangeRequest{StartTime: startMs, EndTime: endMs}
+			req := queryclient.LogsRangeRequest{StartMs: startMs, EndMs: endMs}
 			if query != "" {
-				result := dsl.Parse(query, dsl.LogKnownFields)
-				for _, e := range result.Errors {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s (at offset %d)\n", e.Message, e.Offset)
+				req.LogFilters, err = parseFilters(query, dsl.LogKnownFields, dsl.MapToLogFilters)
+				if err != nil {
+					return err
 				}
-				req.LogFilters = dsl.MapToLogFilters(result.Filters)
 			}
 			resp, err := fn(client, cmd.Context(), req)
 			if err != nil {
@@ -120,7 +114,7 @@ func newLogsSearchCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "search",
 		Short:   "Search logs by query",
-		Example: `  optikk logs search --query "severity_text:ERROR service_name:api" --from 15m --limit 50`,
+		Example: `  optikk logs search --query "severity_text:ERROR service:api" --from 15m --limit 50`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := resolveClient(cmd, app)
 			if err != nil {
@@ -134,18 +128,17 @@ func newLogsSearchCmd(app *App) *cobra.Command {
 			}
 
 			req := queryclient.LogsQueryRequest{
-				StartTime: startMs,
-				EndTime:   endMs,
-				Limit:     limit,
-				Cursor:    cursor,
+				StartMs: startMs,
+				EndMs:   endMs,
+				Limit:   limit,
+				Cursor:  cursor,
 			}
 
 			if query != "" {
-				result := dsl.Parse(query, dsl.LogKnownFields)
-				for _, e := range result.Errors {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s (at offset %d)\n", e.Message, e.Offset)
+				req.LogFilters, err = parseFilters(query, dsl.LogKnownFields, dsl.MapToLogFilters)
+				if err != nil {
+					return err
 				}
-				req.LogFilters = dsl.MapToLogFilters(result.Filters)
 			}
 
 			resp, err := client.SearchLogs(cmd.Context(), req)

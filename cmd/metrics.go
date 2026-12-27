@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/clitime"
 	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
@@ -50,7 +51,7 @@ func newMetricsListCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"NAME", "TYPE", "UNIT", "DESCRIPTION"}
-			return output.WriteItems(out, headers, resp.Metrics, func(m queryclient.MetricNameEntry) []string {
+			return output.WriteItems(out, headers, resp.Items, func(m queryclient.MetricNameEntry) []string {
 				return []string{m.Name, m.Type, m.Unit, m.Description}
 			})
 		},
@@ -82,9 +83,27 @@ func newMetricsQueryCmd(app *App) *cobra.Command {
 				return err
 			}
 
+			if aggregation == "" {
+				names, err := client.ListMetricNames(cmd.Context(), startMs, endMs, metric)
+				if err != nil {
+					return err
+				}
+				for _, entry := range names.Items {
+					if entry.Name == metric {
+						aggregation = "avg"
+						if entry.Temporality == "Cumulative" && entry.IsMonotonic {
+							aggregation = "rate"
+						}
+						break
+					}
+				}
+				if aggregation == "" {
+					return clierr.New(clierr.Usage, "metric kind unavailable", "specify --aggregation")
+				}
+			}
 			req := queryclient.MetricsQueryRequest{
-				StartTime: startMs,
-				EndTime:   endMs,
+				StartMs: startMs,
+				EndMs:   endMs,
 				Step:      step,
 				Queries: []queryclient.MetricQuery{
 					{
@@ -105,7 +124,7 @@ func newMetricsQueryCmd(app *App) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&metric, "metric", "", "metric name (required)")
-	cmd.Flags().StringVar(&aggregation, "aggregation", "avg", "aggregation function (avg, sum, min, max, count, p50, p95, p99, rate)")
+	cmd.Flags().StringVar(&aggregation, "aggregation", "", "aggregation function (avg, sum, min, max, count, rate, histogram p50/p95/p99)")
 	cmd.Flags().StringVar(&from, "from", "1h", "start time")
 	cmd.Flags().StringVar(&to, "to", "now", "end time")
 	cmd.Flags().StringVar(&step, "step", "", "time bucket step (auto if empty)")
@@ -140,7 +159,7 @@ func newMetricsTagsCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"KEY", "VALUES"}
-			return output.WriteItems(out, headers, resp.Tags, func(t queryclient.TagEntry) []string {
+			return output.WriteItems(out, headers, resp.Items, func(t queryclient.TagEntry) []string {
 				vals := fmt.Sprintf("%v", t.Values)
 				if len(vals) > 80 {
 					vals = vals[:77] + "..."

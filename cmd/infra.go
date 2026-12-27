@@ -51,10 +51,10 @@ func newInfraHostsCmd(app *App) *cobra.Command {
 			return output.WriteItems(out, headers, rows, func(h queryclient.Host) []string {
 				return []string{
 					h.Host,
-					fmt.Sprintf("%.1f", h.CPU),
-					fmt.Sprintf("%.1f", h.Mem),
-					fmt.Sprintf("%.1f", h.Disk),
-					fmt.Sprintf("%.2f", h.Saturation),
+					formatOptional("%.1f", h.CPU),
+					formatOptional("%.1f", h.Mem),
+					formatOptional("%.1f", h.Disk),
+					formatOptional("%.2f", h.Saturation),
 					h.Status,
 				}
 			})
@@ -87,8 +87,8 @@ func newInfraNodesCmd(app *App) *cobra.Command {
 					fmt.Sprintf("%d", n.PodCount),
 					fmt.Sprintf("%d", n.RequestCount),
 					fmt.Sprintf("%d", n.ErrorCount),
-					fmt.Sprintf("%.2f", n.ErrorRate),
-					fmt.Sprintf("%.1f", n.P95LatencyMs),
+					formatOptional("%.2f", n.ErrorRate),
+					fmt.Sprintf("%.1f", n.P95Ms),
 				}
 			})
 		},
@@ -115,12 +115,12 @@ func newInfraPodsCmd(app *App) *cobra.Command {
 			headers := []string{"POD", "HOST", "SERVICES", "REQUESTS", "ERRORS", "P95 ms"}
 			return output.WriteItems(out, headers, rows, func(p queryclient.FleetPod) []string {
 				return []string{
-					p.PodName,
+					p.Pod,
 					p.Host,
 					strings.Join(p.Services, ","),
 					fmt.Sprintf("%d", p.RequestCount),
 					fmt.Sprintf("%d", p.ErrorCount),
-					fmt.Sprintf("%.1f", p.P95LatencyMs),
+					fmt.Sprintf("%.1f", p.P95Ms),
 				}
 			})
 		},

@@ -39,12 +39,13 @@ func TestContractRoutesMatchQuery(t *testing.T) {
 	routePaths := make([]string, 0, len(c.Routes))
 	exact := map[string]struct{}{}
 	for _, entry := range c.Routes {
-		_, full, ok := strings.Cut(entry, " ")
+		method, full, ok := strings.Cut(entry, " ")
 		if !ok {
 			continue
 		}
 		trimmed := strings.TrimSuffix(strings.TrimPrefix(full, "/api"), "/")
-		routePaths = append(routePaths, trimmed)
+		routePaths = append(routePaths, trimmed, method+" "+trimmed)
+		exact[method+" "+trimmed] = struct{}{}
 		exact[trimmed] = struct{}{}
 	}
 
@@ -55,7 +56,9 @@ func TestContractRoutesMatchQuery(t *testing.T) {
 		filepath.Join("..", "apiclient"),
 	}
 
+	methods := regexp.MustCompile(`\.do\(ctx, "(GET|POST|PATCH|PUT|DELETE)", "(/v1/[^"?]+)|path := (?:fmt.Sprintf\()?"(/v1/[^"?]+)[^\x7d]*?\.do\(ctx, "(GET|POST|PATCH|PUT|DELETE)", path`)
 	checked := 0
+	checkedMethods := 0
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -68,6 +71,13 @@ func TestContractRoutesMatchQuery(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join(dir, e.Name()))
 			if err != nil {
 				t.Fatalf("read %s/%s: %v", dir, e.Name(), err)
+			}
+			for _, m := range methods.FindAllStringSubmatch(string(src), -1) {
+				method, path := m[1]+m[4], m[2]+m[3]
+				if !matchesContractRoute(method+" "+path, exact, routePaths) {
+					t.Errorf("unknown method/path %s %s", method, path)
+				}
+				checkedMethods++
 			}
 			for _, m := range re.FindAllStringSubmatch(string(src), -1) {
 				lit := m[1]
@@ -83,7 +93,7 @@ func TestContractRoutesMatchQuery(t *testing.T) {
 			}
 		}
 	}
-	if checked == 0 {
+	if checked == 0 || checkedMethods == 0 {
 		t.Fatal("expected to verify at least one /v1/... path literal")
 	}
 }
@@ -121,32 +131,64 @@ func matchesContractRoute(lit string, exact map[string]struct{}, all []string) b
 // internal/dsl is accepted by query/internal/shared/filterutil.ValidAttrOps.
 func TestContractAttrOpsMatchQuery(t *testing.T) {
 	c := loadContract(t)
-	samples := []string{
-		"@env:prod",
-		"-@env:prod",
-		"@env:*",
-		"-@env:*",
-		"@env:*prod*",
-		"@latency:>100",
-		"@latency:>=100",
-		"@latency:<100",
-		"@latency:<=100",
-		"@route:/^/api/",
+	samples := []struct {
+		query  string
+		wantOp dsl.FilterOp
+		want   string
+	}{
+		{"@env:prod", dsl.OpEq, "prod"},
+		{"-@env:prod", dsl.OpNeq, "prod"},
+		{"@env:*", dsl.OpExists, ""},
+		{"-@env:*", dsl.OpNotExists, ""},
+		{"@env:*prod*", dsl.OpContains, "prod"},
+		{"@latency:>100", dsl.OpGt, "100"},
+		{"@latency:>=100", dsl.OpGte, "100"},
+		{"@latency:<100", dsl.OpLt, "100"},
+		{"@latency:<=100", dsl.OpLte, "100"},
+		{`@route:/^\/api/`, dsl.OpRegex, "^/api"},
 	}
-	for _, q := range samples {
-		res := dsl.Parse(q, dsl.TraceKnownFields)
-		if len(res.Errors) > 0 {
-			t.Errorf("dsl.Parse(%q) unexpectedly errored: %v", q, res.Errors)
+	for _, s := range samples {
+		res := dsl.Parse(s.query, dsl.TraceKnownFields)
+		if len(res.Errors) > 0 || len(res.Filters) != 1 {
+			t.Errorf("dsl.Parse(%q) = %+v", s.query, res)
 			continue
 		}
-		for _, f := range res.Filters {
-			if !strings.HasPrefix(f.Field, "@") {
-				continue
-			}
-			op := string(f.Op)
-			if !slices.Contains(c.ValidAttrOps, op) {
-				t.Errorf("dsl.Parse(%q) emitted op %q, not in query ValidAttrOps %v", q, op, c.ValidAttrOps)
-			}
+		f := res.Filters[0]
+		if f.Op != s.wantOp || f.Value != s.want {
+			t.Errorf("dsl.Parse(%q) = {Op:%q Value:%q}, want {Op:%q Value:%q}", s.query, f.Op, f.Value, s.wantOp, s.want)
 		}
+		if !slices.Contains(c.ValidAttrOps, string(f.Op)) {
+			t.Errorf("dsl.Parse(%q) emitted op %q, not in query ValidAttrOps %v", s.query, f.Op, c.ValidAttrOps)
+		}
+	}
+}
+
+func TestWireContract(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "wire.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Error   ErrorLatestOccurrence
+		Service ServiceREDMetric
+		Host    Host
+		Log     Log
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire.Error.HTTPStatus == nil || *wire.Error.HTTPStatus != 503 || wire.Error.TimestampMs != 1700000000123 {
+		t.Error(wire.Error)
+	}
+	if wire.Service.P50Ms != nil || wire.Service.P95Ms == nil || *wire.Service.P95Ms != 12.5 {
+		t.Error(wire.Service)
+	}
+	h := wire.Host
+	if h.CPU != nil || h.Mem == nil || *h.Mem != 0 || h.LastSeenMs == nil || *h.LastSeenMs != 1700000000123 {
+		t.Error(h)
+	}
+	l := wire.Log
+	if l.TimestampMs != 1700000000123 || l.SeverityBucket != 4 || !l.AttributesBool["ok"] || l.AttributesNumber["n"] != 1.5 || l.AttributesString["key"] != "value" {
+		t.Error(l)
 	}
 }

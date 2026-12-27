@@ -8,26 +8,38 @@ import (
 	"github.com/optikklabs/optikk/internal/dsl"
 )
 
-// LogsQueryRequest mirrors query/internal/modules/logs/explorer.QueryRequest.
+// LogsQueryRequest mirrors query/internal/modules/logs/models.QueryRequest.
 type LogsQueryRequest struct {
-	StartTime int64  `json:"startTime"`
-	EndTime   int64  `json:"endTime"`
-	Limit     int    `json:"limit"`
-	Cursor    string `json:"cursor,omitempty"`
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+	Limit   int    `json:"limit"`
+	Cursor  string `json:"cursor,omitempty"`
 
 	dsl.LogFilters
 }
 
 // Log is a single log search result.
 type Log struct {
-	ID           string            `json:"id"`
-	Timestamp    string            `json:"timestamp"`
-	ServiceName  string            `json:"service"`
-	SeverityText string            `json:"severityText"`
-	Body         string            `json:"body"`
-	TraceID      string            `json:"traceId,omitempty"`
-	SpanID       string            `json:"spanId,omitempty"`
-	Attributes   map[string]string `json:"attributes,omitempty"`
+	ID                  string             `json:"id"`
+	TimestampMs         int64              `json:"timestampMs"`
+	ObservedTimestampMs int64              `json:"observedTimestampMs"`
+	SeverityText        string             `json:"severityText"`
+	SeverityNumber      uint8              `json:"severityNumber"`
+	SeverityBucket      uint8              `json:"severityBucket"`
+	Body                string             `json:"body"`
+	TraceID             string             `json:"traceId"`
+	SpanID              string             `json:"spanId"`
+	TraceFlags          uint32             `json:"traceFlags"`
+	Service             string             `json:"service"`
+	Host                string             `json:"host"`
+	Pod                 string             `json:"pod"`
+	Container           string             `json:"container"`
+	Environment         string             `json:"environment"`
+	AttributesString    map[string]string  `json:"attributesString,omitempty"`
+	AttributesNumber    map[string]float64 `json:"attributesNumber,omitempty"`
+	AttributesBool      map[string]bool    `json:"attributesBool,omitempty"`
+	ScopeName           string             `json:"scopeName"`
+	ScopeVersion        string             `json:"scopeVersion"`
 }
 
 // LogsQueryResponse wraps log search results.
@@ -47,8 +59,8 @@ func (c *Client) SearchLogs(ctx context.Context, req LogsQueryRequest) (*LogsQue
 
 // LogsRangeRequest is the shared body for facets, summary, and trend.
 type LogsRangeRequest struct {
-	StartTime int64 `json:"startTime"`
-	EndTime   int64 `json:"endTime"`
+	StartMs int64 `json:"startMs"`
+	EndMs   int64 `json:"endMs"`
 
 	dsl.LogFilters
 }
@@ -80,12 +92,14 @@ func (c *Client) LogTrend(ctx context.Context, req LogsRangeRequest) (any, error
 	return resp, nil
 }
 
-// LogsByTrace returns every log emitted within a trace, oldest first.
-func (c *Client) LogsByTrace(ctx context.Context, traceID string, limit int) ([]Log, error) {
-	var logs []Log
-	path := fmt.Sprintf("/v1/logs/trace/%s?limit=%d", url.PathEscape(traceID), limit)
-	if err := c.do(ctx, "GET", path, nil, &logs); err != nil {
+// LogsByTrace returns every log emitted within a trace in the given window, oldest first.
+func (c *Client) LogsByTrace(ctx context.Context, traceID string, startMs, endMs int64, limit int) ([]Log, error) {
+	var resp struct {
+		Items []Log `json:"items"`
+	}
+	path := fmt.Sprintf("/v1/logs/trace/%s?startMs=%d&endMs=%d&limit=%d", url.PathEscape(traceID), startMs, endMs, limit)
+	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}
-	return logs, nil
+	return resp.Items, nil
 }

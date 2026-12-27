@@ -82,7 +82,7 @@ func TestErrorGroupPaths(t *testing.T) {
 	if gotMethod != http.MethodPost {
 		t.Errorf("method = %q", gotMethod)
 	}
-	if gotBody["startTime"] != float64(1000) || gotBody["limit"] != float64(50) {
+	if gotBody["startMs"] != float64(1000) || gotBody["limit"] != float64(50) {
 		t.Errorf("body = %#v", gotBody)
 	}
 	services, ok := gotBody["services"].([]any)
@@ -94,18 +94,18 @@ func TestErrorGroupPaths(t *testing.T) {
 	}
 }
 
-func TestIngestionSummaryDecodesTotals(t *testing.T) {
+func TestVerifyDecodesTotals(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/ingestion/overview" {
+		if r.URL.Path != "/api/v1/ingestion/verify" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"success":true,"data":{"summary":{"totals":{"logs":5,"spans":7,"metricDatapoints":11,"records":23}}}}`))
+		_, _ = w.Write([]byte(`{"success":true,"data":{"logs":5,"spans":7,"metricDatapoints":11}}`))
 	}))
 	defer ts.Close()
 
-	totals, err := New(ts.URL, "tok", 0).IngestionSummary(context.Background(), 0, 1)
+	totals, err := New(ts.URL, "tok", 0).Verify(context.Background(), 0, 1)
 	if err != nil {
-		t.Fatalf("IngestionSummary: %v", err)
+		t.Fatalf("Verify: %v", err)
 	}
 	if totals.Records != 23 || totals.Spans != 7 || totals.Logs != 5 || totals.MetricDatapoints != 11 {
 		t.Errorf("totals = %+v", totals)
@@ -113,19 +113,19 @@ func TestIngestionSummaryDecodesTotals(t *testing.T) {
 }
 
 func TestLogsByTracePath(t *testing.T) {
-	var gotPath string
+	var gotPath, gotQuery string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"1","body":"hello"}]}`))
+		gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"success":true,"data":{"items":[{"id":"1","body":"hello"}]}}`))
 	}))
 	defer ts.Close()
 
-	logs, err := New(ts.URL, "tok", 0).LogsByTrace(context.Background(), "abc123", 100)
+	logs, err := New(ts.URL, "tok", 0).LogsByTrace(context.Background(), "abc123", 1000, 2000, 100)
 	if err != nil {
 		t.Fatalf("LogsByTrace: %v", err)
 	}
-	if gotPath != "/api/v1/logs/trace/abc123" {
-		t.Errorf("path = %q", gotPath)
+	if gotPath != "/api/v1/logs/trace/abc123" || gotQuery != "startMs=1000&endMs=2000&limit=100" {
+		t.Errorf("path=%q query=%q", gotPath, gotQuery)
 	}
 	if len(logs) != 1 || logs[0].Body != "hello" {
 		t.Errorf("decode = %+v", logs)
@@ -179,7 +179,7 @@ func TestMuteMonitorUsesNativeDurationField(t *testing.T) {
 
 func TestDashboardListDecodesNativeEnvelope(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"success":true,"data":{"items":[{"id":4,"name":"API","iconColor":"blue","isFavorite":true,"createdAtMs":1767225600000}],"total":1}}`))
+		_, _ = w.Write([]byte(`{"success":true,"data":{"results":[{"id":4,"name":"API","iconColor":"blue","isFavorite":true,"createdAtMs":1767225600000}],"total":1}}`))
 	}))
 	defer ts.Close()
 
@@ -198,7 +198,7 @@ func TestTraceSearchDecodesNativeTimingFields(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	resp, err := New(ts.URL, "tok", 0).SearchTraces(context.Background(), TracesQueryRequest{StartTime: 1, EndTime: 2, Limit: 20})
+	resp, err := New(ts.URL, "tok", 0).SearchTraces(context.Background(), TracesQueryRequest{StartMs: 1, EndMs: 2, Limit: 20})
 	if err != nil {
 		t.Fatalf("SearchTraces: %v", err)
 	}

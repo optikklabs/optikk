@@ -5,20 +5,22 @@ import (
 	"net/url"
 )
 
-// MetricNameEntry mirrors query/internal/modules/metrics/explorer.FEMetricNameEntry.
+// MetricNameEntry mirrors query/internal/modules/metrics/explorer.MetricNameEntry.
 type MetricNameEntry struct {
 	Name        string `json:"name"`
 	Type        string `json:"type"`
 	Unit        string `json:"unit,omitempty"`
 	Description string `json:"description,omitempty"`
+	Temporality string `json:"temporality"`
+	IsMonotonic bool   `json:"isMonotonic"`
 }
 
 // MetricNamesResponse wraps metric name listing results.
 type MetricNamesResponse struct {
-	Metrics []MetricNameEntry `json:"metrics"`
+	Items []MetricNameEntry `json:"items"`
 }
 
-// MetricFilter mirrors FEFilter for metric queries.
+// MetricFilter mirrors Filter for metric queries.
 type MetricFilter struct {
 	Key      string `json:"key"`
 	Operator string `json:"operator"`
@@ -27,20 +29,19 @@ type MetricFilter struct {
 
 // MetricQuery is a single metric query within a multi-query request.
 type MetricQuery struct {
-	ID               string         `json:"id"`
-	Aggregation      string         `json:"aggregation"`
-	MetricName       string         `json:"metricName"`
-	Where            []MetricFilter `json:"where,omitempty"`
-	GroupBy          []string       `json:"groupBy,omitempty"`
-	SpaceAggregation string         `json:"spaceAggregation,omitempty"`
+	ID          string         `json:"id"`
+	Aggregation string         `json:"aggregation"`
+	MetricName  string         `json:"metricName"`
+	Where       []MetricFilter `json:"where,omitempty"`
+	GroupBy     []string       `json:"groupBy,omitempty"`
 }
 
-// MetricsQueryRequest mirrors FEQueryRequest.
+// MetricsQueryRequest mirrors the explorer QueryRequest.
 type MetricsQueryRequest struct {
-	StartTime int64         `json:"startTime"`
-	EndTime   int64         `json:"endTime"`
-	Step      string        `json:"step,omitempty"`
-	Queries   []MetricQuery `json:"queries"`
+	StartMs int64         `json:"startMs"`
+	EndMs   int64         `json:"endMs"`
+	Step    string        `json:"step,omitempty"`
+	Queries []MetricQuery `json:"queries"`
 }
 
 // MetricSeries is a single series in the query result.
@@ -51,7 +52,9 @@ type MetricSeries struct {
 
 // MetricQueryResult holds timestamps + series for one query ID.
 type MetricQueryResult struct {
-	Timestamps []int64        `json:"timestamps"`
+	StartMs    int64          `json:"startMs"`
+	EndMs      int64          `json:"endMs"`
+	TimestampsMs []int64        `json:"timestampsMs"`
 	Series     []MetricSeries `json:"series"`
 }
 
@@ -68,7 +71,7 @@ type TagEntry struct {
 
 // TagsResponse wraps metric tag listing results.
 type TagsResponse struct {
-	Tags []TagEntry `json:"tags"`
+	Items []TagEntry `json:"items"`
 }
 
 // ListMetricNames lists available metric names.

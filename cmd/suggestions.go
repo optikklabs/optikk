@@ -14,7 +14,7 @@ func newSuggestCmd(app *App, scope string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		body := map[string]any{"startTime": startMs, "endTime": endMs, "field": field, "prefix": prefix, "limit": limit}
+		body := map[string]any{"startMs": startMs, "endMs": endMs, "field": field, "prefix": prefix, "limit": limit}
 		result, err := client.PostJSON(cmd.Context(), "/v1/"+scope+"/suggest", body)
 		if err != nil {
 			return err

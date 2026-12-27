@@ -117,7 +117,7 @@ func newErrorsTracesCmd(app *App) *cobra.Command {
 						t.TraceID, t.SpanID,
 						time.UnixMilli(t.TimestampMs).UTC().Format(time.RFC3339),
 						fmt.Sprintf("%.1f", t.DurationMs),
-						t.StatusCode,
+						t.Status,
 					}
 				})
 		},
@@ -132,7 +132,7 @@ func newErrorsTimeseriesCmd(app *App) *cobra.Command {
 	var from, to string
 	cmd := &cobra.Command{
 		Use:   "timeseries <group-id>",
-		Short: "Show an error group's rate over time",
+		Short: "Show an error group's count over time",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
@@ -180,12 +180,15 @@ func newErrorsAggregateCmd(app *App, use, short, path string) *cobra.Command {
 			return err
 		}
 		body := struct {
-			StartTime int64 `json:"startTime"`
-			EndTime   int64 `json:"endTime"`
+			StartMs int64 `json:"startMs"`
+			EndMs   int64 `json:"endMs"`
 			dsl.TraceFilters
-		}{StartTime: startMs, EndTime: endMs}
+		}{StartMs: startMs, EndMs: endMs}
 		if query != "" {
-			body.TraceFilters = parseTraceDSL(cmd, query)
+			body.TraceFilters, err = parseFilters(query, dsl.TraceKnownFields, dsl.MapToTraceFilters)
+			if err != nil {
+				return err
+			}
 		}
 		result, err := client.PostJSON(cmd.Context(), path, body)
 		if err != nil {
@@ -200,7 +203,7 @@ func newErrorsAggregateCmd(app *App, use, short, path string) *cobra.Command {
 
 func newErrorGroupFacetsCmd(app *App) *cobra.Command {
 	var from, to string
-	cmd := &cobra.Command{Use: "group-facets <group-id>", Short: "Show environment, version, pod, and host facets for an error group", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "group-facets <group-id>", Short: "Show environment, version, pod, and HTTP route facets for an error group", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err

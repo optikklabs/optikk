@@ -62,12 +62,12 @@ func (c *Client) ListDashboards(ctx context.Context, search, tag string, favorit
 	}
 	path := "/v1/dashboard-pages?" + params.Encode()
 	var response struct {
-		Items []DashboardPage `json:"items"`
+		Results []DashboardPage `json:"results"`
 	}
 	if err := c.do(ctx, "GET", path, nil, &response); err != nil {
 		return nil, err
 	}
-	return response.Items, nil
+	return response.Results, nil
 }
 
 // GetDashboard returns a single dashboard page.

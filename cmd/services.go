@@ -56,15 +56,15 @@ func newServicesListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			headers := []string{"SERVICE", "REQUESTS", "ERRORS", "AVG ms", "P95 ms", "P99 ms"}
+			headers := []string{"SERVICE", "REQUESTS", "ERRORS", "P50 ms", "P95 ms", "P99 ms"}
 			return output.WriteItems(out, headers, rows, func(s queryclient.ServiceREDMetric) []string {
 				return []string{
 					s.ServiceName,
 					fmt.Sprintf("%d", s.RequestCount),
 					fmt.Sprintf("%d", s.ErrorCount),
-					fmt.Sprintf("%.1f", s.AvgLatency),
-					fmt.Sprintf("%.1f", s.P95Latency),
-					fmt.Sprintf("%.1f", s.P99Latency),
+					formatOptional("%.1f", s.P50Ms),
+					formatOptional("%.1f", s.P95Ms),
+					formatOptional("%.1f", s.P99Ms),
 				}
 			})
 		},
@@ -131,7 +131,7 @@ func newServicesErrorsCmd(app *App) *cobra.Command {
 				return []string{
 					g.ServiceName,
 					g.OperationName,
-					fmt.Sprintf("%d", g.HTTPStatusCode),
+					formatOptional("%d", g.HTTPStatus),
 					msg,
 					fmt.Sprintf("%d", g.ErrorCount),
 					g.SampleTraceID,
@@ -341,4 +341,11 @@ func newServiceOperationBaselineCmd(app *App) *cobra.Command {
 	_ = cmd.MarkFlagRequired("service")
 	_ = cmd.MarkFlagRequired("operation")
 	return cmd
+}
+
+func formatOptional[T float64 | uint16](format string, v *T) string {
+	if v == nil {
+		return "—"
+	}
+	return fmt.Sprintf(format, *v)
 }

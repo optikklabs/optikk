@@ -1,6 +1,11 @@
 package dsl
 
-import "strings"
+import (
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+)
 
 // FilterOp is the operator for a parsed filter.
 type FilterOp string
@@ -10,6 +15,7 @@ const (
 	OpNeq         FilterOp = "neq"
 	OpContains    FilterOp = "contains"
 	OpNotContains FilterOp = "not_contains"
+	OpRegex       FilterOp = "regex"
 	OpIn          FilterOp = "in"
 	OpNotIn       FilterOp = "not_in"
 	OpGt          FilterOp = "gt"
@@ -99,14 +105,18 @@ func handleKV(tok Token, r *ParseResult, fields []KnownField) {
 		r.Filters = append(r.Filters, Filter{Field: key, Op: op, Value: ""})
 		return
 	}
-	parsed := parseValue(valueRaw)
-	if parsed == nil {
-		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Could not parse value"})
+	parsed, parseErr := parseValue(valueRaw)
+	if parseErr != "" {
+		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: parseErr})
 		return
 	}
 	op := effectiveOp(parsed.op, negate)
+	if (negate && parsed.op != OpEq && parsed.op != OpIn) || !strings.HasPrefix(key, "@") && !validScalar(key, op, parsed.value, negate) {
+		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Invalid value or unsupported operator for " + key})
+		return
+	}
 	if strings.HasPrefix(key, "@") && !isValidAttrOp(op) {
-		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Operator \"" + string(op) + "\" not supported on \"" + key + "\" — supported: eq/neq/contains/regex/gt/gte/lt/lte/*"})
+		r.Errors = append(r.Errors, ParseError{Offset: tok.Offset, Length: tok.Length, Message: "Operator \"" + string(op) + "\" not supported on \"" + key + "\" — supported: eq/neq/contains/regex/gt/gte/lt/lte/exists/not_exists"})
 		return
 	}
 	r.Filters = append(r.Filters, Filter{Field: key, Op: op, Value: parsed.value})
@@ -117,20 +127,37 @@ type parsedValue struct {
 	value string
 }
 
-func parseValue(raw string) *parsedValue {
+func parseValue(raw string) (*parsedValue, string) {
+	if len(raw) >= 2 && strings.HasPrefix(raw, `"`) && strings.HasSuffix(raw, `"`) {
+		inner := raw[1 : len(raw)-1]
+		if inner == "" {
+			return nil, "Could not parse value"
+		}
+		return &parsedValue{op: OpEq, value: inner}, ""
+	}
 	if cmp := parseComparison(raw); cmp != nil {
-		return cmp
+		return cmp, ""
 	}
 	if strings.HasPrefix(raw, "(") && strings.HasSuffix(raw, ")") {
 		inner := raw[1 : len(raw)-1]
 		// Split on " OR " (case-insensitive).
 		parts := splitOR(inner)
 		if len(parts) == 0 {
-			return nil
+			return nil, "Could not parse value"
 		}
-		return &parsedValue{op: OpIn, value: strings.Join(parts, ",")}
+		return &parsedValue{op: OpIn, value: strings.Join(parts, ",")}, ""
 	}
-	return &parsedValue{op: OpEq, value: raw}
+	if len(raw) > 2 && strings.HasPrefix(raw, "*") && strings.HasSuffix(raw, "*") {
+		return &parsedValue{op: OpContains, value: raw[1 : len(raw)-1]}, ""
+	}
+	if len(raw) > 2 && strings.HasPrefix(raw, "/") && strings.HasSuffix(raw, "/") {
+		pattern := strings.ReplaceAll(raw[1:len(raw)-1], `\/`, `/`)
+		if _, err := regexp.Compile(pattern); err != nil {
+			return nil, "Invalid regex pattern: " + err.Error()
+		}
+		return &parsedValue{op: OpRegex, value: pattern}, ""
+	}
+	return &parsedValue{op: OpEq, value: raw}, ""
 }
 
 func parseComparison(raw string) *parsedValue {
@@ -167,7 +194,7 @@ func effectiveOp(op FilterOp, negate bool) FilterOp {
 
 func isValidAttrOp(op FilterOp) bool {
 	switch op {
-	case OpEq, OpNeq, OpContains, OpGt, OpGte, OpLt, OpLte, OpExists, OpNotExists:
+	case OpEq, OpNeq, OpContains, OpRegex, OpGt, OpGte, OpLt, OpLte, OpExists, OpNotExists:
 		return true
 	default:
 		return false
@@ -208,4 +235,21 @@ func splitOR(s string) []string {
 func indexOR(s string) int {
 	lower := strings.ToLower(s)
 	return strings.Index(lower, " or ")
+}
+
+func validScalar(key string, op FilterOp, value string, negate bool) bool {
+	switch key {
+	case "duration_ms":
+		n, err := strconv.ParseFloat(value, 64)
+		ns := n * 1e6
+		return !negate && (op == OpEq || op == OpGt || op == OpGte || op == OpLt || op == OpLte) && err == nil && ns >= 0 && ns < 1<<53 && !(op == OpGt && ns == 1<<53-1) && math.Trunc(ns) == ns && !(op == OpLt && ns == 0)
+	case "has_error":
+		return (op == OpEq || op == OpNeq) && (strings.EqualFold(value, "true") || strings.EqualFold(value, "false") || value == "1" || value == "0")
+	case "service", "status", "host", "severity_text":
+		return op == OpEq || op == OpIn || op == OpNeq || op == OpNotIn
+	case "trace_id", "span_id", "body":
+		return op == OpEq
+	default:
+		return op == OpEq || op == OpIn
+	}
 }
