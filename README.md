@@ -283,7 +283,7 @@ Unsupported attribute operators (such as `in`, `not_in`, `not_contains`) are rej
   optikk agent setup --agents-md # maintains a marked block in AGENTS.md
   optikk agent setup --print     # prints the guide to stdout
   ```
-- See [AGENTS.md](AGENTS.md) and [llms.txt](llms.txt).
+- See [llms.txt](llms.txt).
 - Always pass `--agent` (or set `OPTIKK_AGENT=1`): `stdout` emits one JSON document; failures emit one JSON line on `stderr`:
   ```json
   {"error":"...","code":"auth","api_code":"UNAUTHORIZED","exit_code":3,"hint":"run: optikk auth login (or set OPTIKK_TOKEN)"}

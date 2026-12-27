@@ -1,7 +1,6 @@
 package agentdocs
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -65,21 +64,5 @@ func TestUpsertAgentsSectionPreservesSurroundingContent(t *testing.T) {
 	}
 	if !strings.Contains(again, "House rules.") || strings.Count(again, BeginMarker) != 1 {
 		t.Error("second upsert damaged the document")
-	}
-}
-
-// TestRepoAgentsMDIsCurrent pins the checked-in AGENTS.md to the template.
-// If this fails, run: make gen
-func TestRepoAgentsMDIsCurrent(t *testing.T) {
-	want, err := Guide(RepoDocVersion)
-	if err != nil {
-		t.Fatalf("Guide: %v", err)
-	}
-	got, err := os.ReadFile("../../AGENTS.md")
-	if err != nil {
-		t.Fatalf("read AGENTS.md: %v (run: make gen)", err)
-	}
-	if string(got) != want {
-		t.Error("AGENTS.md is stale — run: make gen")
 	}
 }
