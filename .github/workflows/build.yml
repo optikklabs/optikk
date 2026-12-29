@@ -1,4 +1,4 @@
-name: Continuous integration
+name: CLI
 
 on: [pull_request, workflow_dispatch]
 
@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   checks:
-    name: Test and build Optikk CLI
+    name: Build
     runs-on: ubuntu-latest
     steps:
       - name: Check out Optikk CLI
@@ -24,7 +24,7 @@ jobs:
         run: go build ./...
 
   contracts:
-    name: Query API contracts
+    name: API contracts
     runs-on: ubuntu-latest
     env:
       HAS_QUERY_ACCESS: ${{ secrets.QUERY_READ_TOKEN != '' }}
