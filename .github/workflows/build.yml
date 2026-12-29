@@ -1,26 +1,38 @@
-name: Checks
+name: Continuous integration
+
 on: [pull_request, workflow_dispatch]
+
 permissions:
   contents: read
+
 jobs:
   checks:
+    name: Test and build Optikk CLI
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Check out Optikk CLI
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test -race ./...
-      - run: go build ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Run tests with race detection
+        run: go test -race ./...
+      - name: Build Optikk CLI
+        run: go build ./...
 
   contracts:
+    name: Query API contracts
     runs-on: ubuntu-latest
     env:
       HAS_QUERY_ACCESS: ${{ secrets.QUERY_READ_TOKEN != '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - name: Check out Optikk CLI
+        uses: actions/checkout@v4
+      - name: Check out Query
+        uses: actions/checkout@v4
         if: env.HAS_QUERY_ACCESS == 'true'
         with:
           repository: optikklabs/query
@@ -28,7 +40,7 @@ jobs:
           path: query
           token: ${{ secrets.QUERY_READ_TOKEN }}
           persist-credentials: false
-      - name: Compare query contracts
+      - name: Compare Query API fixtures
         if: env.HAS_QUERY_ACCESS == 'true'
         run: |
           git -C query rev-parse HEAD
