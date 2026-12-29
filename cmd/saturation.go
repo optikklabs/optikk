@@ -1,11 +1,8 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
-	"net/url"
 	"regexp"
-	"strconv"
 
 	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
@@ -16,22 +13,21 @@ func newSaturationCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "saturation",
 		Short: "Inspect database and Kafka saturation",
-		Long:  "Query the saturation API — datastore and Kafka throughput, latency, and lag.",
+		Long:  "Query datastore and Kafka throughput, latency, and lag.",
 	}
 	cmd.AddCommand(
 		newSaturationDBSystemsCmd(app),
-		newSaturationFilteredCmd(app, "db-latency", "Show database latency by system", "/v1/saturation/database/latency/by-system"),
-		newSaturationJSONCmd(app, "db-slow-queries", "Show slow-query patterns", (*queryclient.Client).DBSlowQueries),
-		newKafkaReadCmd(app, "kafka-topology", "Show the Kafka producer/consumer topology", "/v1/saturation/kafka/topology", "services"),
-		newKafkaReadCmd(app, "kafka-throughput", "Show per-topic Kafka throughput", "/v1/saturation/kafka/topics/throughput", "topic"),
-		newKafkaReadCmd(app, "kafka-groups", "Show consumer-group partitions and lag", "/v1/saturation/kafka/groups/partitions", "group"),
+		newSaturationDBLatencyCmd(app),
+		newKafkaTopologyCmd(app),
+		newKafkaTopicCmd(app),
+		newKafkaGroupCmd(app),
 		newDatabaseQueriesCmd(app),
 		newDatabaseCatalogueCmd(app),
 		newDatabaseSeriesCmd(app),
 		newDatabaseDetailCmd(app, "db-query-summary <hash>", "Show database query summary", "summary", false),
 		newDatabaseDetailCmd(app, "db-query-timeseries <hash>", "Show database query timeseries", "timeseries", false),
 		newDatabaseDetailCmd(app, "db-query-executions <hash>", "List database query executions", "executions", true),
-		newSaturationRangeGetCmd(app, "kafka-clients", "List Kafka clients", "/v1/saturation/kafka/clients"),
+		newKafkaClientsCmd(app),
 	)
 	return cmd
 }
@@ -47,6 +43,7 @@ func newSaturationDBSystemsCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			rows, err := client.ListDatastoreSystems(cmd.Context(), startMs, endMs)
 			if err != nil {
 				return err
@@ -69,55 +66,35 @@ func newSaturationDBSystemsCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-// newSaturationJSONCmd builds a range-scoped saturation command that emits raw
-// analytical JSON from the given client method.
-func newSaturationJSONCmd(app *App, use, short string, fn func(*queryclient.Client, context.Context, int64, int64) (any, error)) *cobra.Command {
-	var from, to string
-	cmd := &cobra.Command{
-		Use:   use,
-		Short: short,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
-			if err != nil {
-				return err
-			}
-			resp, err := fn(client, cmd.Context(), startMs, endMs)
-			if err != nil {
-				return err
-			}
-			return out.WriteDocument(resp)
-		},
-	}
-	addRangeFlags(cmd, &from, &to)
-	return cmd
-}
-
 var databaseQueryHash = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 type databaseFilters struct {
-	dbSystem, collection, server, namespace string
+	dbSystem, collection string
 }
 
 func (f *databaseFilters) addFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.dbSystem, "db-system", "", "database system filter")
 	cmd.Flags().StringVar(&f.collection, "collection", "", "collection or table filter")
-	cmd.Flags().StringVar(&f.server, "server", "", "database server filter")
-	cmd.Flags().StringVar(&f.namespace, "namespace", "", "database namespace filter")
 }
 
-func (f databaseFilters) addValues(values url.Values) {
-	if f.dbSystem != "" {
-		values.Set("dbSystem", f.dbSystem)
-	}
-	if f.collection != "" {
-		values.Set("collection", f.collection)
-	}
-	if f.server != "" {
-		values.Set("server", f.server)
-	}
-	if f.namespace != "" {
-		values.Set("namespace", f.namespace)
-	}
+func newSaturationDBLatencyCmd(app *App) *cobra.Command {
+	var from, to string
+	var filters databaseFilters
+	cmd := &cobra.Command{Use: "db-latency", Short: "Show database latency by system", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = client.Close() }()
+		result, err := client.DBLatencyBySystem(cmd.Context(), startMs, endMs, filters.collection, filters.dbSystem)
+		if err != nil {
+			return err
+		}
+		return out.WriteDocument(result)
+	}}
+	addRangeFlags(cmd, &from, &to)
+	filters.addFlags(cmd)
+	return cmd
 }
 
 func newDatabaseQueriesCmd(app *App) *cobra.Command {
@@ -129,38 +106,56 @@ func newDatabaseQueriesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		body := map[string]any{"startMs": startMs, "endMs": endMs, "limit": limit}
-		if cursor != "" {
-			body["cursor"] = cursor
+		defer func() { _ = client.Close() }()
+		req := queryclient.DBQueriesRequest{
+			StartMs: startMs, EndMs: endMs, Limit: limit, Cursor: cursor,
+			QueryText: queryText, DBSystems: dbSystems, Collections: collections, Services: services,
 		}
-		if queryText != "" {
-			body["queryText"] = queryText
+		if cmd.Flags().Changed("min-calls") {
+			v, _ := cmd.Flags().GetFloat64("min-calls")
+			u := uint64(v)
+			req.MinCallCount = &u
 		}
-		if len(dbSystems) > 0 {
-			body["dbSystems"] = dbSystems
+		if cmd.Flags().Changed("max-calls") {
+			v, _ := cmd.Flags().GetFloat64("max-calls")
+			u := uint64(v)
+			req.MaxCallCount = &u
 		}
-		if len(collections) > 0 {
-			body["collections"] = collections
+		if cmd.Flags().Changed("min-errors") {
+			v, _ := cmd.Flags().GetFloat64("min-errors")
+			u := uint64(v)
+			req.MinErrorCount = &u
 		}
-		if len(services) > 0 {
-			body["services"] = services
+		if cmd.Flags().Changed("max-errors") {
+			v, _ := cmd.Flags().GetFloat64("max-errors")
+			u := uint64(v)
+			req.MaxErrorCount = &u
 		}
-		for _, pair := range []struct {
-			name string
-			key  string
-		}{
-			{"min-calls", "minCallCount"}, {"max-calls", "maxCallCount"},
-			{"min-errors", "minErrorCount"}, {"max-errors", "maxErrorCount"},
-			{"min-p50-ms", "minP50Ms"}, {"max-p50-ms", "maxP50Ms"},
-			{"min-p95-ms", "minP95Ms"}, {"max-p95-ms", "maxP95Ms"},
-			{"min-p99-ms", "minP99Ms"}, {"max-p99-ms", "maxP99Ms"},
-		} {
-			if cmd.Flags().Changed(pair.name) {
-				value, _ := cmd.Flags().GetFloat64(pair.name)
-				body[pair.key] = value
-			}
+		if cmd.Flags().Changed("min-p50-ms") {
+			v, _ := cmd.Flags().GetFloat64("min-p50-ms")
+			req.MinP50Ms = &v
 		}
-		result, err := client.PostJSON(cmd.Context(), "/v1/saturation/database/queries/query", body)
+		if cmd.Flags().Changed("max-p50-ms") {
+			v, _ := cmd.Flags().GetFloat64("max-p50-ms")
+			req.MaxP50Ms = &v
+		}
+		if cmd.Flags().Changed("min-p95-ms") {
+			v, _ := cmd.Flags().GetFloat64("min-p95-ms")
+			req.MinP95Ms = &v
+		}
+		if cmd.Flags().Changed("max-p95-ms") {
+			v, _ := cmd.Flags().GetFloat64("max-p95-ms")
+			req.MaxP95Ms = &v
+		}
+		if cmd.Flags().Changed("min-p99-ms") {
+			v, _ := cmd.Flags().GetFloat64("min-p99-ms")
+			req.MinP99Ms = &v
+		}
+		if cmd.Flags().Changed("max-p99-ms") {
+			v, _ := cmd.Flags().GetFloat64("max-p99-ms")
+			req.MaxP99Ms = &v
+		}
+		result, err := client.QueryDBQueries(cmd.Context(), req)
 		if err != nil {
 			return err
 		}
@@ -186,9 +181,8 @@ func newDatabaseCatalogueCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		params.Set("dbSystem", dbSystem)
-		result, err := client.GetJSON(cmd.Context(), "/v1/saturation/database/query-performance/catalogue", params)
+		defer func() { _ = client.Close() }()
+		result, err := client.DBQueryCatalogue(cmd.Context(), startMs, endMs, dbSystem)
 		if err != nil {
 			return err
 		}
@@ -214,15 +208,8 @@ func newDatabaseSeriesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		params.Set("dbSystem", dbSystem)
-		params.Set("limit", strconv.Itoa(limit))
-		if collection != "" {
-			params.Set("collection", collection)
-		} else {
-			params.Set("queryHash", queryHash)
-		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/saturation/database/query-performance/series", params)
+		defer func() { _ = client.Close() }()
+		result, err := client.DBQuerySeries(cmd.Context(), startMs, endMs, dbSystem, collection, queryHash, limit)
 		if err != nil {
 			return err
 		}
@@ -237,7 +224,7 @@ func newDatabaseSeriesCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-func newDatabaseDetailCmd(app *App, use, short, suffix string, withLimit bool) *cobra.Command {
+func newDatabaseDetailCmd(app *App, use, short, kind string, withLimit bool) *cobra.Command {
 	var from, to string
 	var filters databaseFilters
 	var limit int
@@ -249,13 +236,8 @@ func newDatabaseDetailCmd(app *App, use, short, suffix string, withLimit bool) *
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		params.Set("queryHash", args[0])
-		filters.addValues(params)
-		if withLimit {
-			params.Set("limit", strconv.Itoa(limit))
-		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/saturation/database/query-detail/"+suffix, params)
+		defer func() { _ = client.Close() }()
+		result, err := client.DBQueryDetail(cmd.Context(), kind, startMs, endMs, args[0], filters.collection, filters.dbSystem, limit)
 		if err != nil {
 			return err
 		}
@@ -269,62 +251,78 @@ func newDatabaseDetailCmd(app *App, use, short, suffix string, withLimit bool) *
 	return cmd
 }
 
-func newSaturationRangeGetCmd(app *App, use, short, path string) *cobra.Command {
+func newKafkaTopologyCmd(app *App) *cobra.Command {
 	var from, to string
-	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	var services []string
+	cmd := &cobra.Command{Use: "kafka-topology", Short: "Show the Kafka producer/consumer topology", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), path, queryclient.RangeParams(startMs, endMs))
+		defer func() { _ = client.Close() }()
+		result, err := client.KafkaTopology(cmd.Context(), startMs, endMs, services)
 		if err != nil {
 			return err
 		}
 		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
+	cmd.Flags().StringSliceVar(&services, "services", nil, "services filter")
 	return cmd
 }
 
-func newSaturationFilteredCmd(app *App, use, short, path string) *cobra.Command {
-	var from, to string
-	var filters databaseFilters
-	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+func newKafkaTopicCmd(app *App) *cobra.Command {
+	var from, to, topic string
+	cmd := &cobra.Command{Use: "kafka-throughput", Short: "Show per-topic Kafka throughput", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		filters.addValues(params)
-		result, err := client.GetJSON(cmd.Context(), path, params)
+		defer func() { _ = client.Close() }()
+		result, err := client.KafkaTopicThroughput(cmd.Context(), startMs, endMs, topic)
 		if err != nil {
 			return err
 		}
 		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
-	filters.addFlags(cmd)
+	cmd.Flags().StringVar(&topic, "topic", "", "topic filter")
 	return cmd
 }
 
-func newKafkaReadCmd(app *App, use, short, path, filterName string) *cobra.Command {
-	var from, to, filter string
-	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+func newKafkaGroupCmd(app *App) *cobra.Command {
+	var from, to, group string
+	cmd := &cobra.Command{Use: "kafka-groups", Short: "Show consumer-group partitions and lag", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		if filter != "" {
-			params.Set(filterName, filter)
-		}
-		result, err := client.GetJSON(cmd.Context(), path, params)
+		defer func() { _ = client.Close() }()
+		result, err := client.KafkaGroupPartitions(cmd.Context(), startMs, endMs, group)
 		if err != nil {
 			return err
 		}
 		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
-	cmd.Flags().StringVar(&filter, filterName, "", filterName+" filter")
+	cmd.Flags().StringVar(&group, "group", "", "group filter")
+	return cmd
+}
+
+func newKafkaClientsCmd(app *App) *cobra.Command {
+	var from, to string
+	cmd := &cobra.Command{Use: "kafka-clients", Short: "List Kafka clients", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = client.Close() }()
+		result, err := client.KafkaClients(cmd.Context(), startMs, endMs)
+		if err != nil {
+			return err
+		}
+		return out.WriteDocument(result)
+	}}
+	addRangeFlags(cmd, &from, &to)
 	return cmd
 }

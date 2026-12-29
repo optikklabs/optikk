@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"net/http"
 	"strconv"
 
 	"github.com/optikklabs/optikk/internal/apiclient"
@@ -50,12 +49,13 @@ func newUsersRoleCmd(app *App) *cobra.Command {
 			return clierr.New(clierr.Usage, "--role must be admin or member", "")
 		}
 		if isDryRun {
-			return dryRun(cmd, app, http.MethodPatch, fmt.Sprintf("/v1/users/%d/role", id), map[string]string{"role": role})
+			return dryRun(cmd, app, "UsersService.UpdateUserRole", map[string]any{"id": id, "role": role})
 		}
 		client, err := adminClient(cmd, app)
 		if err != nil {
 			return err
 		}
+		defer func() { _ = client.Close() }()
 		user, err := client.UpdateUserRole(cmd.Context(), id, role)
 		if err != nil {
 			return err
@@ -76,7 +76,7 @@ func newUsersRemoveCmd(app *App) *cobra.Command {
 			return err
 		}
 		if isDryRun {
-			return dryRun(cmd, app, http.MethodDelete, fmt.Sprintf("/v1/users/%d", id), nil)
+			return dryRun(cmd, app, "UsersService.RemoveUser", map[string]any{"id": id})
 		}
 		if err := requireConfirmation(yes, "user "+args[0]); err != nil {
 			return err
@@ -85,6 +85,7 @@ func newUsersRemoveCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		defer func() { _ = client.Close() }()
 		if err := client.RemoveUser(cmd.Context(), id); err != nil {
 			return err
 		}
@@ -124,12 +125,13 @@ func newUsersAddCmd(app *App) *cobra.Command {
 			}
 			if isDryRun {
 				body := map[string]any{"email": email, "name": name, "role": role, "passwordSet": password != ""}
-				return dryRun(cmd, app, http.MethodPost, "/v1/users", body)
+				return dryRun(cmd, app, "UsersService.CreateUser", body)
 			}
 			client, err := adminClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			user, err := client.CreateUser(cmd.Context(), apiclient.CreateUserRequest{
 				Email: email, Name: name, Password: password, Role: role,
 			})
@@ -165,6 +167,7 @@ func newUsersListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			users, err := client.ListUsers(cmd.Context())
 			if err != nil {
 				return err

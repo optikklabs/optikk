@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"net/url"
-
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -11,14 +9,14 @@ func newLLMCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "llm",
 		Short: "Inspect LLM/AI observability data",
-		Long:  "Query the LLM API — overview, models, traces, span IO, and scores.",
+		Long:  "Query overview, models, traces, span IO, and evaluation scores.",
 	}
 	cmd.AddCommand(
 		newLLMTracesCmd(app),
 		newLLMTraceGetCmd(app),
-		newLLMRangeGetCmd(app, "overview", "Show the LLM observability overview", "/v1/llm/overview"),
-		newLLMRangeGetCmd(app, "insights", "Show LLM insights", "/v1/llm/insights"),
-		newLLMRangeGetCmd(app, "models", "Show usage grouped by model", "/v1/llm/models"),
+		newLLMRangeGetCmd(app, "overview", "Show the LLM observability overview", "overview"),
+		newLLMRangeGetCmd(app, "insights", "Show LLM insights", "insights"),
+		newLLMRangeGetCmd(app, "models", "Show usage grouped by model", "models"),
 		newLLMSpanIOCmd(app),
 		newLLMScoresCmd(app),
 	)
@@ -39,29 +37,20 @@ func newLLMTracesCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			body := map[string]any{"startMs": startMs, "endMs": endMs, "limit": limit}
-			if cursor != "" {
-				body["cursor"] = cursor
-			}
-			if status != "" {
-				body["status"] = status
-			}
-			if len(services) > 0 {
-				body["services"] = services
-			}
-			if len(vendors) > 0 {
-				body["vendors"] = vendors
-			}
-			if len(models) > 0 {
-				body["models"] = models
+			defer func() { _ = client.Close() }()
+			req := queryclient.LLMTracesRequest{
+				StartMs: startMs, EndMs: endMs, Limit: limit, Cursor: cursor,
+				Status: status, Services: services, Vendors: vendors, Models: models,
 			}
 			if cmd.Flags().Changed("max-duration-ms") {
-				body["maxDurationMs"] = maxDurationMs
+				v := maxDurationMs
+				req.MaxDurationMs = &v
 			}
 			if cmd.Flags().Changed("min-duration-ms") {
-				body["minDurationMs"] = minDurationMs
+				v := minDurationMs
+				req.MinDurationMs = &v
 			}
-			resp, err := client.PostJSON(cmd.Context(), "/v1/llm/traces/query", body)
+			resp, err := client.QueryLLMTraces(cmd.Context(), req)
 			if err != nil {
 				return err
 			}
@@ -91,8 +80,8 @@ func newLLMTraceGetCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path := "/v1/llm/traces/" + url.PathEscape(args[0])
-			resp, err := client.GetJSON(cmd.Context(), path, queryclient.RangeParams(startMs, endMs))
+			defer func() { _ = client.Close() }()
+			resp, err := client.GetLLMTrace(cmd.Context(), args[0], startMs, endMs)
 			if err != nil {
 				return err
 			}
@@ -103,7 +92,7 @@ func newLLMTraceGetCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-func newLLMRangeGetCmd(app *App, use, short, path string) *cobra.Command {
+func newLLMRangeGetCmd(app *App, use, short, kind string) *cobra.Command {
 	var from, to string
 	cmd := &cobra.Command{
 		Use: use, Short: short, Args: cobra.NoArgs,
@@ -112,7 +101,8 @@ func newLLMRangeGetCmd(app *App, use, short, path string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.GetJSON(cmd.Context(), path, queryclient.RangeParams(startMs, endMs))
+			defer func() { _ = client.Close() }()
+			result, err := client.LLMRange(cmd.Context(), kind, startMs, endMs)
 			if err != nil {
 				return err
 			}
@@ -132,8 +122,8 @@ func newLLMSpanIOCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path := "/v1/llm/traces/" + url.PathEscape(args[0]) + "/spans/" + url.PathEscape(args[1]) + "/io"
-			result, err := client.GetJSON(cmd.Context(), path, queryclient.RangeParams(startMs, endMs))
+			defer func() { _ = client.Close() }()
+			result, err := client.GetLLMSpanIO(cmd.Context(), args[0], args[1], startMs, endMs)
 			if err != nil {
 				return err
 			}
@@ -146,6 +136,6 @@ func newLLMSpanIOCmd(app *App) *cobra.Command {
 
 func newLLMScoresCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{Use: "scores", Short: "Inspect LLM evaluation scores"}
-	cmd.AddCommand(newLLMRangeGetCmd(app, "summary", "Summarize LLM evaluation scores", "/v1/llm/scores/summary"))
+	cmd.AddCommand(newLLMRangeGetCmd(app, "summary", "Summarize LLM evaluation scores", "scores-summary"))
 	return cmd
 }

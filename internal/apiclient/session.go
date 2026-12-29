@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -17,8 +16,6 @@ import (
 
 const accessRefreshLeeway = 60 * time.Second
 
-// DeviceName returns a human-readable identifier sent during CLI login, or ""
-// when the hostname cannot be determined.
 func DeviceName() string {
 	host, err := os.Hostname()
 	if err != nil {
@@ -31,20 +28,22 @@ func DeviceName() string {
 	return fmt.Sprintf("%s (%s)", trimmed, runtime.GOOS)
 }
 
-// EnsureAccessToken returns a valid access JWT for the current context,
-// refreshing it via /v1/auth/cli/refresh when expired or within 60 seconds of
-// expiry. Concurrent CLI processes rely on the server's reuse grace window;
-// grace-window responses (empty RefreshToken) are returned without overwriting
-// disk so a loser never clobbers the winner's rotated refresh token.
-func EnsureAccessToken(ctx context.Context, apiBase string) (string, error) {
+// EnsureAccessToken returns a usable JWT, refreshing via gRPC when near expiry.
+// Concurrent losers receive an empty RefreshToken during the grace window and
+// must not overwrite the winner's rotated refresh token on disk.
+func EnsureAccessToken(ctx context.Context, target string) (string, error) {
+	return ensureAccessTokenWithClient(ctx, target, New(target))
+}
+
+func ensureAccessTokenWithClient(ctx context.Context, target string, client *Client) (string, error) {
 	entry, err := LoadSession()
 	if err != nil {
 		return "", clierr.New(clierr.Auth, "not authenticated", "run: optikk auth login (or set OPTIKK_TOKEN)")
 	}
-	if entry.APIURL != "" && !sameOrigin(entry.APIURL, apiBase) {
+	if entry.GRPCAddr != "" && !strings.EqualFold(strings.TrimRight(entry.GRPCAddr, "/"), strings.TrimRight(target, "/")) {
 		return "", clierr.New(
 			clierr.Auth,
-			fmt.Sprintf("cached session is for %s, not %s", entry.APIURL, apiBase),
+			fmt.Sprintf("cached session is for %s, not %s", entry.GRPCAddr, target),
 			"run: optikk auth login (or switch context with optikk auth switch)",
 		)
 	}
@@ -55,7 +54,8 @@ func EnsureAccessToken(ctx context.Context, apiBase string) (string, error) {
 		return "", clierr.New(clierr.Auth, "session expired", "run: optikk auth login")
 	}
 
-	refreshed, err := New(apiBase).RefreshCLIToken(ctx, entry.RefreshToken)
+	defer func() { _ = client.Close() }()
+	refreshed, err := client.RefreshCLIToken(ctx, entry.RefreshToken)
 	if err != nil {
 		var cliErr *clierr.Error
 		if errors.As(err, &cliErr) && cliErr.Kind == clierr.Auth {
@@ -67,13 +67,12 @@ func EnsureAccessToken(ctx context.Context, apiBase string) (string, error) {
 	if refreshed.RefreshToken == "" {
 		return refreshed.AccessToken, nil
 	}
-	if err := SaveSession(apiBase, refreshed.ToUpdate()); err != nil {
+	if err := SaveSession(target, refreshed.ToUpdate()); err != nil {
 		return "", err
 	}
 	return refreshed.AccessToken, nil
 }
 
-// DecodeJWTClaims decodes the payload of a JWT without verifying its signature.
 func DecodeJWTClaims(token string) map[string]any {
 	parts := strings.Split(token, ".")
 	if len(parts) < 2 {
@@ -88,15 +87,6 @@ func DecodeJWTClaims(token string) map[string]any {
 		return nil
 	}
 	return claims
-}
-
-func sameOrigin(a, b string) bool {
-	ua, errA := url.Parse(strings.TrimRight(a, "/"))
-	ub, errB := url.Parse(strings.TrimRight(b, "/"))
-	if errA != nil || errB != nil || ua.Host == "" || ub.Host == "" {
-		return strings.EqualFold(strings.TrimRight(a, "/"), strings.TrimRight(b, "/"))
-	}
-	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host)
 }
 
 func tokenUsable(jwt string) bool {

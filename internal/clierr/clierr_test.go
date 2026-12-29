@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestExitCodes(t *testing.T) {
@@ -36,9 +40,9 @@ func TestExitCodeSeesWrappedErrors(t *testing.T) {
 }
 
 func TestRenderJSON(t *testing.T) {
+	st, _ := status.New(codes.NotFound, "missing").WithDetails(&errdetails.ErrorInfo{Reason: "NOT_FOUND"})
 	var b strings.Builder
-	err := FromAPI("GET", "/v1/x", 404, "NOT_FOUND", "missing")
-	RenderJSON(&b, err)
+	RenderJSON(&b, FromGRPC("grpc.optikk.in:443", "ErrorsService.GetErrorGroup", st.Err()))
 
 	var env map[string]any
 	if uerr := json.Unmarshal([]byte(b.String()), &env); uerr != nil {
@@ -52,26 +56,29 @@ func TestRenderJSON(t *testing.T) {
 	}
 }
 
-func TestFromAPIClassifiesAuth(t *testing.T) {
-	for _, status := range []int{401, 403} {
-		if e := FromAPI("GET", "/v1/x", status, "", ""); e.Kind != Auth {
-			t.Errorf("FromAPI(status %d).Kind = %d, want Auth", status, e.Kind)
+func TestFromGRPCClassification(t *testing.T) {
+	for _, code := range []codes.Code{codes.Unauthenticated, codes.PermissionDenied} {
+		if e := FromGRPC("grpc.optikk.in:443", "Svc.Op", status.Error(code, "nope")); e.Kind != Auth {
+			t.Errorf("code %v: got kind %d, want Auth", code, e.Kind)
 		}
 	}
-	if e := FromAPI("GET", "/v1/x", 200, "UNAUTHORIZED", "no"); e.Kind != Auth {
-		t.Error("FromAPI(code UNAUTHORIZED) should classify as Auth")
+	for _, code := range []codes.Code{codes.Unavailable, codes.DeadlineExceeded} {
+		if e := FromGRPC("grpc.optikk.in:443", "Svc.Op", status.Error(code, "down")); e.Kind != Network {
+			t.Errorf("code %v: got kind %d, want Network", code, e.Kind)
+		}
 	}
-	if e := FromAPI("GET", "/v1/x", 500, "INTERNAL", "boom"); e.Kind != API || e.APICode != "INTERNAL" {
-		t.Errorf("FromAPI(500) = kind %d apiCode %q, want API/INTERNAL", e.Kind, e.APICode)
+	st, _ := status.New(codes.Internal, "boom").WithDetails(&errdetails.ErrorInfo{Reason: "INTERNAL"})
+	e := FromGRPC("grpc.optikk.in:443", "Svc.Op", st.Err())
+	if e.Kind != API || e.APICode != "INTERNAL" {
+		t.Errorf("got kind %d apiCode %q, want API/INTERNAL", e.Kind, e.APICode)
 	}
-	// Empty message falls back to the HTTP status text.
-	if e := FromAPI("GET", "/v1/x", 404, "", ""); !strings.Contains(e.Msg, "Not Found") {
-		t.Errorf("FromAPI empty msg = %q, want status text fallback", e.Msg)
+	if e := FromGRPC("grpc.optikk.in:443", "Svc.Op", status.Error(codes.NotFound, "")); !strings.Contains(e.Msg, "NotFound") {
+		t.Errorf("empty msg = %q, want gRPC code fallback", e.Msg)
 	}
 }
 
 func TestUnreachable(t *testing.T) {
-	e := Unreachable("https://api.example.com", errors.New("dial tcp: refused"))
+	e := Unreachable("grpc.optikk.in:443", errors.New("dial tcp: refused"))
 	if e.Kind != Network || e.Hint == "" {
 		t.Errorf("Unreachable = kind %d hint %q, want Network with a hint", e.Kind, e.Hint)
 	}

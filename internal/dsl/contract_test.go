@@ -5,6 +5,9 @@ import (
 	"os"
 	"reflect"
 	"testing"
+
+	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
+	"github.com/optikklabs/optikk/internal/grpcx"
 )
 
 func TestTraceFilterContract(t *testing.T) {
@@ -43,5 +46,17 @@ func TestTraceFilterContract(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.Expected)
 			}
 		})
+	}
+}
+
+func TestAttrFilterOpsMapToProto(t *testing.T) {
+	ops := []FilterOp{OpEq, OpNeq, OpContains, OpRegex, OpGt, OpGte, OpLt, OpLte, OpExists, OpNotExists}
+	for _, op := range ops {
+		if !isValidAttrOp(op) {
+			t.Errorf("expected %q to be valid attr op", op)
+		}
+		if got := grpcx.FilterOpFromString(string(op)); got == commonv1.FilterOp_FILTER_OP_UNSPECIFIED {
+			t.Errorf("FilterOpFromString(%q) returned UNSPECIFIED", op)
+		}
 	}
 }

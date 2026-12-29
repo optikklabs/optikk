@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"net/http"
 
 	"github.com/optikklabs/optikk/internal/apiclient"
 	"github.com/spf13/cobra"
@@ -25,7 +24,7 @@ type authAccountDoc struct {
 	Active           bool   `json:"active"`
 	Email            string `json:"email,omitempty"`
 	TenantID         int64  `json:"tenant_id,omitempty"`
-	APIURL           string `json:"api_url"`
+	GRPCAddr         string `json:"grpc_addr"`
 	Authenticated    bool   `json:"authenticated"`
 	RefreshExpiresAt string `json:"refresh_expires_at,omitempty"`
 }
@@ -61,18 +60,16 @@ func newAuthCmd(app *App) *cobra.Command {
 
 func newAuthLoginCmd(app *App) *cobra.Command {
 	var noLaunchBrowser bool
-	var appURL string
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Sign in via your browser (PKCE loopback or device code)",
-		Long: "Opens your browser to approve the CLI session via OAuth 2.0 PKCE loopback redirect " +
-			"(default) or RFC 8628 device authorization (--no-launch-browser or --agent).",
-		Args: cobra.NoArgs,
+		Short: "Sign in via device authorization",
+		Long:  "Starts RFC 8628 device authorization over gRPC and streams approval completion.",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runAuthLogin(cmd, app, noLaunchBrowser, appURL)
+			return runAuthLogin(cmd, app, noLaunchBrowser)
 		},
 	}
-	addLoginFlags(cmd, &noLaunchBrowser, &appURL)
+	addLoginFlags(cmd, &noLaunchBrowser)
 	return cmd
 }
 
@@ -94,7 +91,7 @@ func newAuthListCmd(app *App) *cobra.Command {
 					Active:           name == current,
 					Email:            c.Email,
 					TenantID:         c.TenantID,
-					APIURL:           c.APIURL,
+					GRPCAddr:         c.GRPCAddr,
 					Authenticated:    hasSession(c),
 					RefreshExpiresAt: c.RefreshExpiresAt,
 				})
@@ -104,7 +101,7 @@ func newAuthListCmd(app *App) *cobra.Command {
 					_, _ = fmt.Fprintln(w, "no accounts yet; run: optikk auth login")
 					return
 				}
-				_, _ = fmt.Fprintf(w, "%-2s %-12s %-26s %-8s %-28s %s\n", "", "CONTEXT", "EMAIL", "TENANT", "API_URL", "STATUS")
+				_, _ = fmt.Fprintf(w, "%-2s %-12s %-26s %-8s %-28s %s\n", "", "CONTEXT", "EMAIL", "TENANT", "GRPC_ADDR", "STATUS")
 				for _, d := range docs {
 					marker := ""
 					if d.Active {
@@ -118,7 +115,7 @@ func newAuthListCmd(app *App) *cobra.Command {
 					if email == "" {
 						email = "-"
 					}
-					_, _ = fmt.Fprintf(w, "%-2s %-12s %-26s %-8d %-28s %s\n", marker, d.Context, email, d.TenantID, d.APIURL, status)
+					_, _ = fmt.Fprintf(w, "%-2s %-12s %-26s %-8d %-28s %s\n", marker, d.Context, email, d.TenantID, d.GRPCAddr, status)
 				}
 			})
 		},
@@ -193,7 +190,9 @@ func newAuthLogoutCmd(app *App) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := apiclient.New(apiBase).RevokeCLIToken(cmd.Context(), ctx.RefreshToken); err != nil {
+				client := apiclient.New(apiBase)
+				defer func() { _ = client.Close() }()
+				if err := client.RevokeCLIToken(cmd.Context(), ctx.RefreshToken); err != nil {
 					revoked = false
 					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: failed to revoke session on server: %v\n", err)
 				}
@@ -220,12 +219,13 @@ func newAuthApproveDeviceCmd(app *App) *cobra.Command {
 	var isDryRun bool
 	cmd := &cobra.Command{Use: "approve-device <user-code>", Short: "Approve a pending device login", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if isDryRun {
-			return dryRun(cmd, app, http.MethodPost, "/v1/auth/device/approve", map[string]string{"userCode": args[0]})
+			return dryRun(cmd, app, "AuthService.ApproveDevice", map[string]string{"userCode": args[0]})
 		}
 		client, err := adminClient(cmd, app)
 		if err != nil {
 			return err
 		}
+		defer func() { _ = client.Close() }()
 		if err := client.ApproveDevice(cmd.Context(), args[0]); err != nil {
 			return err
 		}
@@ -250,6 +250,7 @@ func newAuthForgotPasswordCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		defer func() { _ = client.Close() }()
 		if err := client.ForgotPassword(cmd.Context(), email); err != nil {
 			return err
 		}
@@ -267,6 +268,7 @@ func newAuthResetPasswordCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		defer func() { _ = client.Close() }()
 		if err := client.ResetPassword(cmd.Context(), token, password); err != nil {
 			return err
 		}
@@ -284,12 +286,13 @@ func newAuthChangePasswordCmd(app *App) *cobra.Command {
 	var isDryRun bool
 	cmd := &cobra.Command{Use: "change-password", Short: "Change the authenticated user's password", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if isDryRun {
-			return dryRun(cmd, app, http.MethodPost, "/v1/auth/change-password", map[string]bool{"currentPasswordSet": currentPassword != "", "newPasswordSet": newPassword != ""})
+			return dryRun(cmd, app, "AuthService.ChangePassword", map[string]bool{"currentPasswordSet": currentPassword != "", "newPasswordSet": newPassword != ""})
 		}
 		client, err := adminClient(cmd, app)
 		if err != nil {
 			return err
 		}
+		defer func() { _ = client.Close() }()
 		if err := client.ChangePassword(cmd.Context(), currentPassword, newPassword); err != nil {
 			return err
 		}
@@ -310,6 +313,7 @@ func newAuthVerifyEmailCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		defer func() { _ = client.Close() }()
 		result, err := client.VerifyEmail(cmd.Context(), token)
 		if err != nil {
 			return err

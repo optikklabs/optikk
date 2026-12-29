@@ -56,11 +56,11 @@ func newAgentSchemaCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root := cmd.Root()
 			schema := AgentSchema{
-				Version:   "1.1",
+				Version:   "2.0",
 				ExitCodes: agentdocs.ExitCodes(),
 				ErrorEnvelope: AgentErrorExample{
 					Description: "On failure in agent mode, stderr carries one JSON object; the process exit code matches exit_code.",
-					Example:     `{"error":"GET /v1/errors/groups: Not Found","code":"api","api_code":"NOT_FOUND","exit_code":5,"hint":"…"}`,
+					Example:     `{"error":"ErrorsService.QueryErrorGroups: Not Found","code":"api","api_code":"NOT_FOUND","exit_code":5,"hint":"…"}`,
 				},
 				Examples: agentdocs.Examples(),
 				Commands: extractCommands(root, ""),

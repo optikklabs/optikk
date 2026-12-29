@@ -3,7 +3,6 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"regexp"
@@ -31,7 +30,7 @@ func newDashboardsCmd(app *App) *cobra.Command {
 		newDashboardsDeleteCmd(app),
 		newDashboardsExportCmd(app),
 		newDashboardsImportCmd(app),
-		newDashboardsURLCmd(app),
+		newDashboardsURLCmd(),
 		newDashboardWidgetsCmd(app),
 	)
 	return cmd
@@ -50,6 +49,7 @@ func newDashboardsListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 
 			pages, err := client.ListDashboards(cmd.Context(), search, tag, favorite, limit, cursor)
@@ -91,6 +91,7 @@ func newDashboardsGetCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			id, err := parsePositiveID(args[0])
 			if err != nil {
@@ -124,12 +125,13 @@ func newDashboardsCreateCmd(app *App) *cobra.Command {
 				IsFavorite:  favorite,
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPost, "/v1/dashboard-pages", req)
+				return dryRun(cmd, app, "DashboardsService.CreatePage", req)
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			page, err := client.CreateDashboard(cmd.Context(), req)
 			if err != nil {
@@ -188,12 +190,13 @@ func newDashboardsUpdateCmd(app *App) *cobra.Command {
 				return clierr.New(clierr.Usage, "provide a field to update", "use --name, --description, --icon, --icon-color, --tags or --favorite")
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPatch, fmt.Sprintf("/v1/dashboard-pages/%d", id), req)
+				return dryRun(cmd, app, "DashboardsService.UpdatePage", req)
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			page, err := client.UpdateDashboard(cmd.Context(), id, req)
 			if err != nil {
@@ -226,7 +229,7 @@ func newDashboardsDeleteCmd(app *App) *cobra.Command {
 				return err
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodDelete, fmt.Sprintf("/v1/dashboard-pages/%d", id), nil)
+				return dryRun(cmd, app, "DashboardsService.DeletePage", map[string]any{"id": id})
 			}
 			if err := requireConfirmation(yes, fmt.Sprintf("dashboard %d", id)); err != nil {
 				return err
@@ -235,6 +238,7 @@ func newDashboardsDeleteCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			if err := client.DeleteDashboard(cmd.Context(), id); err != nil {
 				return err
@@ -261,6 +265,7 @@ func newDashboardsExportCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			id, err := parsePositiveID(args[0])
 			if err != nil {
 				return err
@@ -314,17 +319,18 @@ func newDashboardsImportCmd(app *App) *cobra.Command {
 				return clierr.New(clierr.Usage, "empty dashboard name", "provide a non-blank --name")
 			}
 			for _, widget := range req.Widgets {
-				if len(widget.Spec) == 0 || string(widget.Spec) == "null" {
+				if len(widget.Spec) == 0 {
 					return clierr.New(clierr.Usage, "missing widget spec", "check the dashboard export")
 				}
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPost, "/v1/dashboard-pages", req)
+				return dryRun(cmd, app, "DashboardsService.CreatePage", req)
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			page, err := client.CreateDashboard(cmd.Context(), req)
 			if err != nil {
@@ -341,7 +347,7 @@ func newDashboardsImportCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-func newDashboardsURLCmd(app *App) *cobra.Command {
+func newDashboardsURLCmd() *cobra.Command {
 	var from string
 
 	cmd := &cobra.Command{

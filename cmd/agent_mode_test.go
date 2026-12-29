@@ -17,7 +17,7 @@ func TestSignupNonInteractiveNamesMissingFlags(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetIn(&bytes.Buffer{}) // not a TTY
 
-	_, err := signupInteractive(cmd, apiclient.New("https://api.example.com"), "https://api.example.com",
+	_, err := signupInteractive(cmd, apiclient.New("grpc.example.com:443"), "grpc.example.com:443",
 		signupInput{Email: "a@b.c"}, false)
 
 	var e *clierr.Error
@@ -42,7 +42,7 @@ func TestWriteResultEmitsJSONInAgentMode(t *testing.T) {
 
 	doc := signupDoc{Status: signupStatusCreated, APIKey: "tk_x",
 		Tenant: &tenantInfo{ID: 7, Name: "acme"},
-		OTLP:   newOTLPInfo("https://api.optikk.in", "tk_x")}
+		OTLP:   newOTLPInfo("grpc.optikk.in:443", "tk_x")}
 	humanCalled := false
 	if err := writeResult(cmd, app, doc, func(w io.Writer) { humanCalled = true }); err != nil {
 		t.Fatal(err)
@@ -92,8 +92,8 @@ func TestAgentSchemaIsParseable(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &schema); err != nil {
 		t.Fatalf("schema is not valid JSON: %v", err)
 	}
-	if schema.Version != "1.1" {
-		t.Errorf("version = %q, want 1.1", schema.Version)
+	if schema.Version != "2.0" {
+		t.Errorf("version = %q, want 2.0", schema.Version)
 	}
 	if len(schema.ExitCodes) == 0 || len(schema.Examples) == 0 {
 		t.Error("schema missing exit_codes or examples")

@@ -17,9 +17,9 @@ If `optikk` is not installed yet:
   `{"error":"…","code":"auth","api_code":"UNAUTHORIZED","exit_code":3,"hint":"…"}`.
 - Never parse table output or human prose; branch on exit codes and JSON.
 - Exit codes: {{.ExitCodesLine}}
-- Destructive commands (`dashboards delete`, `monitors delete`, `keys revoke`,
-  `update`) always require `--yes`; agent mode never auto-confirms. Use
-  `--dry-run` on mutating commands to preview `{dry_run, method, path, body}`
+- Destructive commands (`dashboards delete`, `monitors delete`, `keys revoke`)
+  always require `--yes`; agent mode never auto-confirms. Use
+  `--dry-run` on mutating commands to preview `{dry_run, rpc, request}`
   without sending the request, and `--fields a,b` to project JSON/YAML output.
 - Color obeys `--color=auto|always|never`, `NO_COLOR`, `FORCE_COLOR`, and `TERM=dumb`.
 - Session tokens live in the OS keyring (`OPTIKK_NO_KEYRING=1` for headless file fallback) with metadata at `$XDG_CONFIG_HOME/optikk/config.json` (or legacy `~/.optikk/config.json`).
@@ -27,8 +27,9 @@ If `optikk` is not installed yet:
 
 ## Authentication
 
-- Headless: `optikk auth login --no-launch-browser`, or set `OPTIKK_TOKEN`.
-- Human present: `optikk auth login` opens the browser for PKCE loopback sign-in (`optikk auth login --agent` runs the device flow and emits `{"status":"approval_pending","verificationURL":…,"userCode":…}` — relay the URL and code to the user, then wait for approval).
+- `optikk auth login` uses RFC 8628 device authorization over gRPC (add `--no-launch-browser` when headless). In `--agent` mode it emits `{"status":"approval_pending","verificationURL":…,"userCode":…}` — relay the URL and code to the user, then wait for approval.
+- Or pass a token directly with `OPTIKK_TOKEN`.
+- Override the gRPC server with `--grpc-addr` / `OPTIKK_GRPC_ADDR` (default `grpc.optikk.in:443`, TLS 1.3 required).
 - Check the session anytime: `optikk whoami --agent`.
 
 ## Onboarding (signup → instrument → verify)

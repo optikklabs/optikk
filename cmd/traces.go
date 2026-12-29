@@ -3,12 +3,12 @@ package cmd
 import (
 	"fmt"
 	"math"
-	"net/url"
 	"time"
 
 	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/clitime"
 	"github.com/optikklabs/optikk/internal/dsl"
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -16,11 +16,11 @@ import (
 func newTracesCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "traces",
-		Short: "Search and inspect distributed traces",
-		Long:  "Query the traces API — search by DSL, get trace details, view trends.",
+		Short: "Search, tail, and inspect distributed traces",
 	}
 	cmd.AddCommand(
 		newTracesSearchCmd(app),
+		newTracesTailCmd(app),
 		newTracesGetCmd(app),
 		newTracesTrendCmd(app),
 		newTraceAnalysisCmd(app, "critical-path", "Show the critical path through a trace", "criticalPath"),
@@ -37,8 +37,53 @@ func newTracesCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-// newTraceAnalysisCmd builds a `traces <verb> <traceId>` command backed by a
-// client method that returns analytical JSON for one trace.
+func newTracesTailCmd(app *App) *cobra.Command {
+	var query string
+	var pollMs int
+	cmd := &cobra.Command{
+		Use:     "tail",
+		Short:   "Stream live traces matching a DSL query",
+		Example: `  optikk traces tail --query "service:api has_error:true"`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			client, err := resolveClient(cmd, app)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = client.Close() }()
+			var filters dsl.TraceFilters
+			if query != "" {
+				filters, err = parseFilters(query, dsl.TraceKnownFields, dsl.MapToTraceFilters)
+				if err != nil {
+					return err
+				}
+			}
+			out := resolveOutput(cmd, app)
+			cursor := ""
+			for {
+				cursor, err = client.TailTraces(cmd.Context(), filters, cursor, pollMs, func(t queryclient.Trace, _ string) error {
+					if out.Format == output.FormatJSON || out.Format == output.FormatYAML || app.AgentMode {
+						writeNDJSON(out.Out, t)
+						return nil
+					}
+					dur := time.Duration(math.Round(t.DurationMs * float64(time.Millisecond)))
+					_, werr := fmt.Fprintf(out.Out, "%s  %s  %-16s %s  %s\n",
+						time.UnixMilli(t.StartMs).Format("15:04:05"), t.TraceID, t.RootService, t.RootOperation, dur)
+					return werr
+				})
+				if cmd.Context().Err() != nil {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+			}
+		},
+	}
+	cmd.Flags().StringVarP(&query, "query", "q", "", "DSL filter expression")
+	cmd.Flags().IntVar(&pollMs, "poll-ms", 2000, "server poll interval in milliseconds (1000-10000)")
+	return cmd
+}
+
 func newTraceAnalysisCmd(app *App, use, short, field string) *cobra.Command {
 	var from, to string
 	cmd := &cobra.Command{
@@ -50,22 +95,22 @@ func newTraceAnalysisCmd(app *App, use, short, field string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.GetTraceRange(cmd.Context(), args[0], startMs, endMs)
+			defer func() { _ = client.Close() }()
+			detail, err := client.GetTraceRange(cmd.Context(), args[0], startMs, endMs)
 			if err != nil {
 				return err
 			}
-			if detail, ok := resp.(map[string]any); ok {
-				return out.WriteDocument(detail[field])
+			val, ok := detail[field]
+			if !ok {
+				return fmt.Errorf("trace detail response does not contain %s", field)
 			}
-			return fmt.Errorf("trace detail response does not contain %s", field)
+			return out.WriteDocument(val)
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
 	return cmd
 }
 
-// newTracesRelatedCmd handles `traces related` which needs a time range in
-// addition to the trace id.
 func newTracesRelatedCmd(app *App) *cobra.Command {
 	var from, to, service, operation string
 	var limit int
@@ -73,7 +118,7 @@ func newTracesRelatedCmd(app *App) *cobra.Command {
 		Use:     "related <traceId>",
 		Short:   "Show traces sharing a service+operation with a trace",
 		Args:    cobra.ExactArgs(1),
-		Example: `  optikk traces related <id> --service api --operation GET /users --from 1h`,
+		Example: `  optikk traces related <id> --service api --operation "GET /users" --from 1h`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if service == "" || operation == "" {
 				return fmt.Errorf("--service and --operation are required")
@@ -82,11 +127,8 @@ func newTracesRelatedCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			params := queryclient.RangeParams(startMs, endMs)
-			params.Set("service", service)
-			params.Set("operation", operation)
-			params.Set("limit", fmt.Sprintf("%d", limit))
-			resp, err := client.GetJSON(cmd.Context(), "/v1/traces/"+url.PathEscape(args[0])+"/related", params)
+			defer func() { _ = client.Close() }()
+			resp, err := client.GetRelatedTraces(cmd.Context(), args[0], service, operation, startMs, endMs, limit)
 			if err != nil {
 				return err
 			}
@@ -113,6 +155,7 @@ func newTracesSearchCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 
 			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
@@ -155,7 +198,7 @@ func newTracesSearchCmd(app *App) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&query, "query", "q", "", `Datadog-style DSL (e.g. "service:api has_error:true")`)
+	cmd.Flags().StringVarP(&query, "query", "q", "", `DSL filter (e.g. "service:api has_error:true")`)
 	cmd.Flags().StringVar(&from, "from", "1h", "start time (1h, 15m, 7d, ISO8601, epoch-ms)")
 	cmd.Flags().StringVar(&to, "to", "now", "end time")
 	cmd.Flags().IntVar(&limit, "limit", 20, "max results")
@@ -174,6 +217,7 @@ func newTracesGetCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			resp, err := client.GetTraceRange(cmd.Context(), args[0], startMs, endMs)
 			if err != nil {
 				return err
@@ -197,6 +241,7 @@ func newTracesTrendCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 
 			req := queryclient.TracesTrendRequest{
 				StartMs: startMs,
@@ -217,7 +262,7 @@ func newTracesTrendCmd(app *App) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
+	cmd.Flags().StringVarP(&query, "query", "q", "", "DSL filter expression")
 	cmd.Flags().StringVar(&from, "from", "1h", "start time")
 	cmd.Flags().StringVar(&to, "to", "now", "end time")
 	return cmd
@@ -240,6 +285,7 @@ func newTracesFacetsCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		defer func() { _ = client.Close() }()
 		req := queryclient.TracesTrendRequest{StartMs: startMs, EndMs: endMs}
 		if query != "" {
 			req.TraceFilters, err = parseFilters(query, dsl.TraceKnownFields, dsl.MapToTraceFilters)
@@ -253,31 +299,38 @@ func newTracesFacetsCmd(app *App) *cobra.Command {
 		}
 		return out.WriteDocument(result)
 	}}
-	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
+	cmd.Flags().StringVarP(&query, "query", "q", "", "DSL filter expression")
 	addRangeFlags(cmd, &from, &to)
 	return cmd
 }
 
 func newTraceSpanEventsCmd(app *App) *cobra.Command {
-	return newTraceRangeSubresourceCmd(app, "span-events <trace-id>", "List span events in a trace", func(args []string) string {
-		return "/v1/traces/" + url.PathEscape(args[0]) + "/span-events"
-	}, 1)
-}
-
-func newTraceSpanAttributesCmd(app *App) *cobra.Command {
-	return newTraceRangeSubresourceCmd(app, "span-attributes <trace-id> <span-id>", "Get all attributes for a span", func(args []string) string {
-		return "/v1/traces/" + url.PathEscape(args[0]) + "/spans/" + url.PathEscape(args[1]) + "/attributes"
-	}, 2)
-}
-
-func newTraceRangeSubresourceCmd(app *App, use, short string, path func([]string) string, argCount int) *cobra.Command {
 	var from, to string
-	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(argCount), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "span-events <trace-id>", Short: "List span events in a trace", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), path(args), queryclient.RangeParams(startMs, endMs))
+		defer func() { _ = client.Close() }()
+		result, err := client.GetSpanEvents(cmd.Context(), args[0], startMs, endMs)
+		if err != nil {
+			return err
+		}
+		return out.WriteDocument(result)
+	}}
+	addRangeFlags(cmd, &from, &to)
+	return cmd
+}
+
+func newTraceSpanAttributesCmd(app *App) *cobra.Command {
+	var from, to string
+	cmd := &cobra.Command{Use: "span-attributes <trace-id> <span-id>", Short: "Get all attributes for a span", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = client.Close() }()
+		result, err := client.GetSpanAttributes(cmd.Context(), args[0], args[1], startMs, endMs)
 		if err != nil {
 			return err
 		}
@@ -294,6 +347,7 @@ func newTracesCompareCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		defer func() { _ = client.Close() }()
 		left, err := client.GetTraceRange(cmd.Context(), args[0], startMs, endMs)
 		if err != nil {
 			return err

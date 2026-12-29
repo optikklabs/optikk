@@ -3,31 +3,64 @@ package apiclient
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"strings"
 	"time"
 
+	"google.golang.org/grpc"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+
+	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
+	metav1 "github.com/optikklabs/proto/gen/go/optikk/query/meta/v1"
 	"github.com/optikklabs/optikk/internal/clierr"
-	"github.com/optikklabs/optikk/internal/httpx"
+	"github.com/optikklabs/optikk/internal/grpcx"
 )
 
-// Ping reports whether the API is reachable, using the query service's
-// unauthenticated liveness probe at <apiBase>/health. It is deliberately not a
-// Client method: /health sits at the root, outside the /api surface Client
-// wraps, and it needs no session.
-func Ping(ctx context.Context, apiBase string) error {
-	url := strings.TrimRight(apiBase, "/") + "/health"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func Ping(ctx context.Context, target string) error {
+	conn, err := grpcx.Dial(target, "", 0, false)
 	if err != nil {
-		return err
+		return clierr.Unreachable(target, err)
 	}
-	resp, err := httpx.Client(10 * time.Second).Do(req)
+	defer func() { _ = conn.Close() }()
+	return PingConn(ctx, target, conn)
+}
+
+func PingConn(ctx context.Context, target string, conn *grpc.ClientConn) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	resp, err := healthpb.NewHealthClient(conn).Check(ctx, &healthpb.HealthCheckRequest{})
 	if err != nil {
-		return clierr.Unreachable(apiBase, err)
+		return clierr.FromGRPC(target, "Health.Check", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s returned %s", url, resp.Status)
+	if resp.Status != healthpb.HealthCheckResponse_SERVING {
+		return fmt.Errorf("%s health status: %s", target, resp.Status)
 	}
 	return nil
+}
+
+type CLIVersionInfo struct {
+	LatestVersion       string
+	MinSupportedVersion string
+	ReleaseURL          string
+}
+
+func LatestCLIVersion(ctx context.Context, target string) (CLIVersionInfo, error) {
+	conn, err := grpcx.Dial(target, "", 0, false)
+	if err != nil {
+		return CLIVersionInfo{}, clierr.Unreachable(target, err)
+	}
+	defer func() { _ = conn.Close() }()
+	return LatestCLIVersionConn(ctx, target, conn)
+}
+
+func LatestCLIVersionConn(ctx context.Context, target string, conn *grpc.ClientConn) (CLIVersionInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	resp, err := metav1.NewMetaServiceClient(conn).GetLatestCLIVersion(ctx, &commonv1.Empty{})
+	if err != nil {
+		return CLIVersionInfo{}, clierr.FromGRPC(target, "MetaService.GetLatestCLIVersion", err)
+	}
+	return CLIVersionInfo{
+		LatestVersion:       resp.LatestVersion,
+		MinSupportedVersion: resp.MinSupportedVersion,
+		ReleaseURL:          resp.ReleaseUrl,
+	}, nil
 }

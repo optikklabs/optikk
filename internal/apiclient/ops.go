@@ -4,24 +4,80 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
+	"io"
 
+	"google.golang.org/grpc"
+
+	accountv1 "github.com/optikklabs/proto/gen/go/optikk/query/account/v1"
+	authv1 "github.com/optikklabs/proto/gen/go/optikk/query/auth/v1"
+	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
+	usersv1 "github.com/optikklabs/proto/gen/go/optikk/query/users/v1"
 	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/internal/grpcx"
 )
 
-// SignupRequest is the body for POST /v1/auth/signup.
+var ErrAccessDenied = errors.New("sign-in was denied")
+
+type Client struct {
+	target   string
+	token    string
+	conn     *grpc.ClientConn
+	ownsConn bool
+}
+
+func New(target string) *Client {
+	return &Client{target: target}
+}
+
+func (c *Client) SetToken(token string) {
+	if c.token != token {
+		c.token = token
+		if c.ownsConn && c.conn != nil {
+			_ = c.conn.Close()
+			c.conn = nil
+			c.ownsConn = false
+		}
+	}
+}
+
+func (c *Client) Close() error {
+	if c.ownsConn && c.conn != nil {
+		err := c.conn.Close()
+		c.conn = nil
+		c.ownsConn = false
+		return err
+	}
+	return nil
+}
+
+func (c *Client) ensureConn() (*grpc.ClientConn, error) {
+	if c.conn != nil {
+		return c.conn, nil
+	}
+	conn, err := grpcx.Dial(c.target, c.token, 0, false)
+	if err != nil {
+		return nil, clierr.Unreachable(c.target, err)
+	}
+	c.conn = conn
+	c.ownsConn = true
+	return conn, nil
+}
+
+func (c *Client) callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, grpcx.DefaultTimeout)
+}
+
 type SignupRequest struct {
 	Email         string `json:"email"`
 	Password      string `json:"password"`
 	Name          string `json:"name"`
-	TenantName    string `json:"tenant_name"`
-	AcceptedTerms bool   `json:"accepted_terms"`
+	TenantName    string `json:"tenantName"`
+	AcceptedTerms bool   `json:"acceptedTerms"`
 }
 
-// SignupResult is the signup response (subset we surface).
 type SignupResult struct {
 	AccessToken string `json:"accessToken"`
-	APIKey      string `json:"api_key"`
+	APIKey      string `json:"apiKey"`
 	Message     string `json:"message"`
 	Tenant      struct {
 		ID   int64  `json:"id"`
@@ -29,31 +85,72 @@ type SignupResult struct {
 	} `json:"tenant"`
 }
 
-// Signup self-serves an account + tenant and stores the returned JWT.
 func (c *Client) Signup(ctx context.Context, req SignupRequest) (SignupResult, error) {
-	var res SignupResult
-	if err := c.do(ctx, "POST", "/v1/auth/signup", req, &res); err != nil {
+	conn, err := c.ensureConn()
+	if err != nil {
 		return SignupResult{}, err
 	}
-	c.token = res.AccessToken
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := authv1.NewAuthServiceClient(conn).Signup(rctx, &authv1.SignupRequest{
+		Email:         req.Email,
+		Password:      req.Password,
+		Name:          req.Name,
+		TenantName:    req.TenantName,
+		AcceptedTerms: req.AcceptedTerms,
+	})
+	if err != nil {
+		return SignupResult{}, clierr.FromGRPC(c.target, "AuthService.Signup", err)
+	}
+	res := SignupResult{
+		AccessToken: resp.AccessToken,
+		APIKey:      resp.ApiKey,
+		Message:     resp.Message,
+	}
+	if resp.Tenant != nil {
+		res.Tenant.ID = resp.Tenant.Id
+		res.Tenant.Name = resp.Tenant.Name
+	}
+	if res.AccessToken != "" {
+		c.SetToken(res.AccessToken)
+	}
 	return res, nil
 }
 
-// RotateAPIKey issues a fresh key for the caller's tenant (tenant-admin only).
+type Tenant struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	APIKey string `json:"apiKey"`
+}
+
 func (c *Client) RotateAPIKey(ctx context.Context) (Tenant, error) {
-	var t Tenant
-	err := c.do(ctx, "POST", "/v1/settings/api-key/rotate", nil, &t)
-	return t, err
+	conn, err := c.ensureConn()
+	if err != nil {
+		return Tenant{}, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := accountv1.NewAccountServiceClient(conn).RotateAPIKey(rctx, &commonv1.Empty{})
+	if err != nil {
+		return Tenant{}, clierr.FromGRPC(c.target, "AccountService.RotateAPIKey", err)
+	}
+	return Tenant{ID: resp.Id, Name: resp.Name, APIKey: resp.ApiKey}, nil
 }
 
-// RevokeAPIKey disables ingest for the caller's tenant (tenant-admin only).
 func (c *Client) RevokeAPIKey(ctx context.Context) (Tenant, error) {
-	var t Tenant
-	err := c.do(ctx, "POST", "/v1/settings/api-key/revoke", nil, &t)
-	return t, err
+	conn, err := c.ensureConn()
+	if err != nil {
+		return Tenant{}, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := accountv1.NewAccountServiceClient(conn).RevokeAPIKey(rctx, &commonv1.Empty{})
+	if err != nil {
+		return Tenant{}, clierr.FromGRPC(c.target, "AccountService.RevokeAPIKey", err)
+	}
+	return Tenant{ID: resp.Id, Name: resp.Name, APIKey: resp.ApiKey}, nil
 }
 
-// CLISession is the JSON session returned by /v1/auth/cli/* and /v1/auth/device/token.
 type CLISession struct {
 	AccessToken      string `json:"accessToken"`
 	ExpiresIn        int    `json:"expiresIn"`
@@ -80,46 +177,59 @@ func (s CLISession) ToUpdate() SessionUpdate {
 	}
 }
 
-// ExchangeCLICode trades an OAuth PKCE authorization code for a CLI session.
-func (c *Client) ExchangeCLICode(ctx context.Context, code, codeVerifier, redirectURI string) (CLISession, error) {
-	var res CLISession
-	err := c.do(ctx, "POST", "/v1/auth/cli/token", map[string]string{
-		"code":         code,
-		"codeVerifier": codeVerifier,
-		"redirectUri":  redirectURI,
-	}, &res)
-	if err != nil {
-		return CLISession{}, err
+func fromProtoSession(s *authv1.CLISession) CLISession {
+	if s == nil {
+		return CLISession{}
 	}
-	if res.AccessToken == "" || res.RefreshToken == "" {
-		return CLISession{}, fmt.Errorf("token exchange response is missing session tokens")
+	out := CLISession{
+		AccessToken:      s.AccessToken,
+		ExpiresIn:        int(s.ExpiresIn),
+		RefreshToken:     s.RefreshToken,
+		RefreshExpiresIn: int(s.RefreshExpiresIn),
 	}
-	return res, nil
+	if s.User != nil {
+		out.User.ID = s.User.Id
+		out.User.Email = s.User.Email
+		out.User.Name = s.User.Name
+	}
+	if s.Tenant != nil {
+		out.Tenant.ID = s.Tenant.Id
+		out.Tenant.Name = s.Tenant.Name
+	}
+	return out
 }
 
-// RefreshCLIToken rotates a CLI refresh token and returns a fresh session.
 func (c *Client) RefreshCLIToken(ctx context.Context, refreshToken string) (CLISession, error) {
-	var res CLISession
-	err := c.do(ctx, "POST", "/v1/auth/cli/refresh", map[string]string{
-		"refreshToken": refreshToken,
-	}, &res)
+	conn, err := c.ensureConn()
 	if err != nil {
 		return CLISession{}, err
 	}
-	if res.AccessToken == "" {
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := authv1.NewAuthServiceClient(conn).RefreshCLIToken(rctx, &authv1.RefreshCLITokenRequest{RefreshToken: refreshToken})
+	if err != nil {
+		return CLISession{}, clierr.FromGRPC(c.target, "AuthService.RefreshCLIToken", err)
+	}
+	if resp.AccessToken == "" {
 		return CLISession{}, fmt.Errorf("refresh response is missing accessToken")
 	}
-	return res, nil
+	return fromProtoSession(resp), nil
 }
 
-// RevokeCLIToken revokes a CLI refresh token family server-side.
 func (c *Client) RevokeCLIToken(ctx context.Context, refreshToken string) error {
-	return c.do(ctx, "POST", "/v1/auth/cli/revoke", map[string]string{
-		"refreshToken": refreshToken,
-	}, nil)
+	conn, err := c.ensureConn()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	_, err = authv1.NewAuthServiceClient(conn).RevokeCLIToken(rctx, &authv1.RevokeCLITokenRequest{RefreshToken: refreshToken})
+	if err != nil {
+		return clierr.FromGRPC(c.target, "AuthService.RevokeCLIToken", err)
+	}
+	return nil
 }
 
-// DeviceCodeResult is the response of POST /v1/auth/device/code (RFC 8628).
 type DeviceCodeResult struct {
 	DeviceCode              string `json:"deviceCode"`
 	UserCode                string `json:"userCode"`
@@ -129,11 +239,24 @@ type DeviceCodeResult struct {
 	ExpiresIn               int    `json:"expiresIn"`
 }
 
-// StartDeviceAuth begins the browser-handoff login and returns the code pair.
 func (c *Client) StartDeviceAuth(ctx context.Context, deviceName string) (DeviceCodeResult, error) {
-	var res DeviceCodeResult
-	if err := c.do(ctx, "POST", "/v1/auth/device/code", map[string]string{"deviceName": deviceName}, &res); err != nil {
+	conn, err := c.ensureConn()
+	if err != nil {
 		return DeviceCodeResult{}, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := authv1.NewAuthServiceClient(conn).StartDeviceAuth(rctx, &authv1.StartDeviceAuthRequest{DeviceName: deviceName})
+	if err != nil {
+		return DeviceCodeResult{}, clierr.FromGRPC(c.target, "AuthService.StartDeviceAuth", err)
+	}
+	res := DeviceCodeResult{
+		DeviceCode:              resp.DeviceCode,
+		UserCode:                resp.UserCode,
+		VerificationURI:         resp.VerificationUri,
+		VerificationURIComplete: resp.VerificationUriComplete,
+		Interval:                int(resp.Interval),
+		ExpiresIn:               int(resp.ExpiresIn),
 	}
 	if res.DeviceCode == "" || res.UserCode == "" || res.VerificationURIComplete == "" || res.ExpiresIn <= 0 {
 		return DeviceCodeResult{}, fmt.Errorf("device authorization response is missing required fields")
@@ -141,43 +264,51 @@ func (c *Client) StartDeviceAuth(ctx context.Context, deviceName string) (Device
 	return res, nil
 }
 
-// DeviceTokenResult is the poll response; Status drives the CLI loop and
-// Session is populated only once Status == "complete".
-type DeviceTokenResult struct {
-	Status  string      `json:"status"`
-	Session *CLISession `json:"session"`
-}
-
-// PollDeviceToken checks whether the user has approved the device code yet.
-// Per RFC 8628, pending/slow_down/access_denied/expired_token arrive as HTTP 400
-// with the OAuth error token in error.message.
-func (c *Client) PollDeviceToken(ctx context.Context, deviceCode string) (DeviceTokenResult, error) {
-	var res DeviceTokenResult
-	err := c.do(ctx, "POST", "/v1/auth/device/token",
-		map[string]string{"deviceCode": deviceCode}, &res)
-	if err != nil {
-		var apiErr *clierr.Error
-		if errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest {
-			switch apiErr.APIMsg {
-			case "authorization_pending", "slow_down", "access_denied", "expired_token":
-				return DeviceTokenResult{Status: apiErr.APIMsg}, nil
-			}
+func (c *Client) WatchDeviceAuth(ctx context.Context, deviceCode string) (CLISession, error) {
+	var (
+		conn    *grpc.ClientConn
+		err     error
+		ownTemp bool
+	)
+	if c.conn != nil {
+		conn = c.conn
+	} else {
+		conn, err = grpcx.Dial(c.target, c.token, 0, true)
+		if err != nil {
+			return CLISession{}, clierr.Unreachable(c.target, err)
 		}
-		return DeviceTokenResult{}, err
+		ownTemp = true
 	}
-	return res, nil
+	if ownTemp {
+		defer func() { _ = conn.Close() }()
+	}
+	stream, err := authv1.NewAuthServiceClient(conn).WatchDeviceAuth(ctx, &authv1.WatchDeviceAuthRequest{DeviceCode: deviceCode})
+	if err != nil {
+		return CLISession{}, clierr.FromGRPC(c.target, "AuthService.WatchDeviceAuth", err)
+	}
+	for {
+		ev, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return CLISession{}, fmt.Errorf("login stream ended before approval; run `optikk auth login` again")
+		}
+		if err != nil {
+			return CLISession{}, clierr.FromGRPC(c.target, "AuthService.WatchDeviceAuth", err)
+		}
+		switch ev.Status {
+		case authv1.DeviceAuthStatus_DEVICE_AUTH_STATUS_COMPLETE:
+			sess := fromProtoSession(ev.Session)
+			if sess.AccessToken == "" || sess.RefreshToken == "" {
+				return CLISession{}, fmt.Errorf("login completed without session tokens")
+			}
+			return sess, nil
+		case authv1.DeviceAuthStatus_DEVICE_AUTH_STATUS_ACCESS_DENIED:
+			return CLISession{}, ErrAccessDenied
+		case authv1.DeviceAuthStatus_DEVICE_AUTH_STATUS_EXPIRED:
+			return CLISession{}, fmt.Errorf("login code expired; run `optikk auth login` again")
+		}
+	}
 }
 
-// Tenant is the tenant result surfaced by settings endpoints (subset we surface).
-type Tenant struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	APIKey string `json:"api_key"`
-}
-
-// CreateUserRequest is the body for POST /v1/users. The tenant is the
-// caller's own (from the session); it cannot be chosen. An empty Password
-// makes the server email the user a set-password link instead.
 type CreateUserRequest struct {
 	Email    string `json:"email"`
 	Name     string `json:"name"`
@@ -185,7 +316,6 @@ type CreateUserRequest struct {
 	Role     string `json:"role,omitempty"`
 }
 
-// User is the user result surfaced by /v1/users (subset we surface).
 type User struct {
 	ID       int64  `json:"id"`
 	Email    string `json:"email"`
@@ -195,65 +325,156 @@ type User struct {
 	TenantID int64  `json:"tenantId"`
 }
 
-// CreateUser adds a user to the caller's tenant (admin-gated).
-func (c *Client) CreateUser(ctx context.Context, req CreateUserRequest) (User, error) {
-	var u User
-	err := c.do(ctx, "POST", "/v1/users", req, &u)
-	return u, err
-}
-
-// ListUsers returns the caller's tenant members (admin-gated).
-func (c *Client) ListUsers(ctx context.Context) ([]User, error) {
-	var resp struct {
-		Items []User `json:"items"`
+func fromProtoUser(u *usersv1.UserResponse) User {
+	return User{
+		ID:       u.Id,
+		Email:    u.Email,
+		Name:     u.Name,
+		Role:     u.Role,
+		Active:   u.Active,
+		TenantID: u.TenantId,
 	}
-	err := c.do(ctx, "GET", "/v1/users", nil, &resp)
-	return resp.Items, err
 }
 
-// UpdateUserRole changes a tenant member's role (admin-gated).
+func (c *Client) CreateUser(ctx context.Context, req CreateUserRequest) (User, error) {
+	conn, err := c.ensureConn()
+	if err != nil {
+		return User{}, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := usersv1.NewUsersServiceClient(conn).CreateUser(rctx, &usersv1.CreateUserRequest{
+		Email:    req.Email,
+		Name:     req.Name,
+		Password: req.Password,
+		Role:     req.Role,
+	})
+	if err != nil {
+		return User{}, clierr.FromGRPC(c.target, "UsersService.CreateUser", err)
+	}
+	return fromProtoUser(resp), nil
+}
+
+func (c *Client) ListUsers(ctx context.Context) ([]User, error) {
+	conn, err := c.ensureConn()
+	if err != nil {
+		return nil, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := usersv1.NewUsersServiceClient(conn).ListUsers(rctx, &commonv1.Empty{})
+	if err != nil {
+		return nil, clierr.FromGRPC(c.target, "UsersService.ListUsers", err)
+	}
+	out := make([]User, len(resp.Items))
+	for i, u := range resp.Items {
+		out[i] = fromProtoUser(u)
+	}
+	return out, nil
+}
+
 func (c *Client) UpdateUserRole(ctx context.Context, userID int64, role string) (User, error) {
-	var user User
-	err := c.do(ctx, "PATCH", fmt.Sprintf("/v1/users/%d/role", userID), map[string]string{"role": role}, &user)
-	return user, err
+	conn, err := c.ensureConn()
+	if err != nil {
+		return User{}, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := usersv1.NewUsersServiceClient(conn).UpdateUserRole(rctx, &usersv1.UpdateUserRoleRequest{Id: userID, Role: role})
+	if err != nil {
+		return User{}, clierr.FromGRPC(c.target, "UsersService.UpdateUserRole", err)
+	}
+	return fromProtoUser(resp), nil
 }
 
-// RemoveUser deactivates a tenant member (admin-gated).
 func (c *Client) RemoveUser(ctx context.Context, userID int64) error {
-	return c.do(ctx, "DELETE", fmt.Sprintf("/v1/users/%d", userID), nil, nil)
+	conn, err := c.ensureConn()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	_, err = usersv1.NewUsersServiceClient(conn).RemoveUser(rctx, &usersv1.RemoveUserRequest{Id: userID})
+	if err != nil {
+		return clierr.FromGRPC(c.target, "UsersService.RemoveUser", err)
+	}
+	return nil
 }
 
-// ForgotPassword requests a reset email. The endpoint intentionally returns
-// no account-existence signal.
 func (c *Client) ForgotPassword(ctx context.Context, email string) error {
-	return c.do(ctx, "POST", "/v1/auth/forgot-password", map[string]string{"email": email}, nil)
+	conn, err := c.ensureConn()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	_, err = authv1.NewAuthServiceClient(conn).ForgotPassword(rctx, &authv1.ForgotPasswordRequest{Email: email})
+	if err != nil {
+		return clierr.FromGRPC(c.target, "AuthService.ForgotPassword", err)
+	}
+	return nil
 }
 
-// ResetPassword consumes a reset token and sets the new password.
 func (c *Client) ResetPassword(ctx context.Context, token, password string) error {
-	return c.do(ctx, "POST", "/v1/auth/reset-password", map[string]string{"token": token, "password": password}, nil)
+	conn, err := c.ensureConn()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	_, err = authv1.NewAuthServiceClient(conn).ResetPassword(rctx, &authv1.ResetPasswordRequest{Token: token, Password: password})
+	if err != nil {
+		return clierr.FromGRPC(c.target, "AuthService.ResetPassword", err)
+	}
+	return nil
 }
 
-// ChangePassword changes the authenticated user's password.
 func (c *Client) ChangePassword(ctx context.Context, currentPassword, newPassword string) error {
-	body := map[string]string{"currentPassword": currentPassword, "newPassword": newPassword}
-	return c.do(ctx, "POST", "/v1/auth/change-password", body, nil)
+	conn, err := c.ensureConn()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	_, err = authv1.NewAuthServiceClient(conn).ChangePassword(rctx, &authv1.ChangePasswordRequest{
+		CurrentPassword: currentPassword,
+		NewPassword:     newPassword,
+	})
+	if err != nil {
+		return clierr.FromGRPC(c.target, "AuthService.ChangePassword", err)
+	}
+	return nil
 }
 
-// VerifyEmailResult is returned after successful email verification.
 type VerifyEmailResult struct {
 	AccessToken string `json:"accessToken"`
 	APIKey      string `json:"apiKey"`
 }
 
-// VerifyEmail consumes a signup verification token.
 func (c *Client) VerifyEmail(ctx context.Context, token string) (VerifyEmailResult, error) {
-	var result VerifyEmailResult
-	err := c.do(ctx, "POST", "/v1/auth/verify-email", map[string]string{"token": token}, &result)
-	return result, err
+	conn, err := c.ensureConn()
+	if err != nil {
+		return VerifyEmailResult{}, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := authv1.NewAuthServiceClient(conn).VerifyEmail(rctx, &authv1.VerifyEmailRequest{Token: token})
+	if err != nil {
+		return VerifyEmailResult{}, clierr.FromGRPC(c.target, "AuthService.VerifyEmail", err)
+	}
+	return VerifyEmailResult{AccessToken: resp.AccessToken, APIKey: resp.ApiKey}, nil
 }
 
-// ApproveDevice authorizes a pending CLI device-login code.
 func (c *Client) ApproveDevice(ctx context.Context, userCode string) error {
-	return c.do(ctx, "POST", "/v1/auth/device/approve", map[string]string{"userCode": userCode}, nil)
+	conn, err := c.ensureConn()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	_, err = authv1.NewAuthServiceClient(conn).ApproveDevice(rctx, &authv1.ApproveDeviceRequest{UserCode: userCode})
+	if err != nil {
+		return clierr.FromGRPC(c.target, "AuthService.ApproveDevice", err)
+	}
+	return nil
 }

@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"net/url"
 	"strconv"
 	"time"
 
@@ -26,11 +25,11 @@ func newErrorsCmd(app *App) *cobra.Command {
 		newErrorsTracesCmd(app),
 		newErrorsTimeseriesCmd(app),
 		newErrorsLatestCmd(app),
-		newErrorsAggregateCmd(app, "facets", "Show facet counts over matching errors", "/v1/errors/facets"),
-		newErrorsAggregateCmd(app, "overview", "Show error KPIs and trend", "/v1/errors/overview"),
+		newErrorsAggregateCmd(app, "facets", "Show facet counts over matching errors", "facets"),
+		newErrorsAggregateCmd(app, "overview", "Show error KPIs and trend", "overview"),
 		newErrorGroupFacetsCmd(app),
-		newErrorsRangeGetCmd(app, "service-rate", "Show service error rate", "/v1/errors/service-error-rate", true),
-		newErrorsRangeGetCmd(app, "hotspots", "Show error hotspots", "/v1/errors/hotspot", false),
+		newErrorsServiceRateCmd(app),
+		newErrorsHotspotsCmd(app),
 	)
 	return cmd
 }
@@ -48,6 +47,7 @@ func newErrorsListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			resp, err := client.ListErrorGroups(cmd.Context(), startMs, endMs, service, limit, cursor)
 			if err != nil {
 				return err
@@ -82,6 +82,7 @@ func newErrorsGetCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			resp, err := client.GetErrorGroupDetail(cmd.Context(), startMs, endMs, args[0])
 			if err != nil {
 				return err
@@ -105,6 +106,7 @@ func newErrorsTracesCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			resp, err := client.GetErrorGroupTraces(cmd.Context(), startMs, endMs, args[0], limit, cursor)
 			if err != nil {
 				return err
@@ -138,6 +140,7 @@ func newErrorsTimeseriesCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			resp, err := client.GetErrorGroupTimeseries(cmd.Context(), startMs, endMs, args[0])
 			if err != nil {
 				return err
@@ -160,6 +163,7 @@ func newErrorsLatestCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			resp, err := client.GetErrorGroupLatest(cmd.Context(), startMs, endMs, args[0])
 			if err != nil {
 				return err
@@ -171,31 +175,28 @@ func newErrorsLatestCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-func newErrorsAggregateCmd(app *App, use, short, path string) *cobra.Command {
+func newErrorsAggregateCmd(app *App, use, short, kind string) *cobra.Command {
 	var query, from, to string
 	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err
 		}
-		body := struct {
-			StartMs int64 `json:"startMs"`
-			EndMs   int64 `json:"endMs"`
-			dsl.TraceFilters
-		}{StartMs: startMs, EndMs: endMs}
+		defer func() { _ = client.Close() }()
+		var filters dsl.TraceFilters
 		if query != "" {
-			body.TraceFilters, err = parseFilters(query, dsl.TraceKnownFields, dsl.MapToTraceFilters)
+			filters, err = parseFilters(query, dsl.TraceKnownFields, dsl.MapToTraceFilters)
 			if err != nil {
 				return err
 			}
 		}
-		result, err := client.PostJSON(cmd.Context(), path, body)
+		result, err := client.GetErrorAggregate(cmd.Context(), kind, startMs, endMs, filters)
 		if err != nil {
 			return err
 		}
 		return out.WriteDocument(result)
 	}}
-	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
+	cmd.Flags().StringVarP(&query, "query", "q", "", "DSL filter expression")
 	addRangeFlags(cmd, &from, &to)
 	return cmd
 }
@@ -207,8 +208,8 @@ func newErrorGroupFacetsCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		path := "/v1/errors/groups/" + url.PathEscape(args[0]) + "/facets"
-		result, err := client.GetJSON(cmd.Context(), path, queryclient.RangeParams(startMs, endMs))
+		defer func() { _ = client.Close() }()
+		result, err := client.GetErrorGroupFacets(cmd.Context(), startMs, endMs, args[0])
 		if err != nil {
 			return err
 		}
@@ -218,26 +219,39 @@ func newErrorGroupFacetsCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-func newErrorsRangeGetCmd(app *App, use, short, path string, serviceFlag bool) *cobra.Command {
+func newErrorsServiceRateCmd(app *App) *cobra.Command {
 	var from, to, service string
-	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "service-rate", Short: "Show service error rate", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		if service != "" {
-			params.Set("service", service)
-		}
-		result, err := client.GetJSON(cmd.Context(), path, params)
+		defer func() { _ = client.Close() }()
+		result, err := client.GetServiceErrorRate(cmd.Context(), startMs, endMs, service)
 		if err != nil {
 			return err
 		}
 		return out.WriteDocument(result)
 	}}
 	addRangeFlags(cmd, &from, &to)
-	if serviceFlag {
-		cmd.Flags().StringVar(&service, "service", "", "service filter")
-	}
+	cmd.Flags().StringVar(&service, "service", "", "service filter")
+	return cmd
+}
+
+func newErrorsHotspotsCmd(app *App) *cobra.Command {
+	var from, to string
+	cmd := &cobra.Command{Use: "hotspots", Short: "Show error hotspots", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = client.Close() }()
+		result, err := client.GetErrorHotspot(cmd.Context(), startMs, endMs)
+		if err != nil {
+			return err
+		}
+		return out.WriteDocument(result)
+	}}
+	addRangeFlags(cmd, &from, &to)
 	return cmd
 }

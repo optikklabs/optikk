@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/optikklabs/optikk/internal/output"
@@ -14,7 +13,7 @@ func newInfraCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "infra",
 		Short: "Inspect host, node, and pod infrastructure",
-		Long:  "Query the infrastructure API — hosts, Kubernetes nodes, pods, and CPU/memory averages.",
+		Long:  "Query hosts, Kubernetes nodes, pods, and CPU/memory averages.",
 	}
 	cmd.AddCommand(
 		newInfraHostsCmd(app),
@@ -43,6 +42,7 @@ func newInfraHostsCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			rows, err := client.ListHosts(cmd.Context(), startMs, endMs, service)
 			if err != nil {
 				return err
@@ -76,6 +76,7 @@ func newInfraNodesCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			rows, err := client.ListNodes(cmd.Context(), startMs, endMs)
 			if err != nil {
 				return err
@@ -108,6 +109,7 @@ func newInfraPodsCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			rows, err := client.ListFleetPods(cmd.Context(), startMs, endMs, host)
 			if err != nil {
 				return err
@@ -137,7 +139,8 @@ func newInfraAverageCmd(app *App, use, short, kind string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/infrastructure/"+kind+"/avg", queryclient.RangeParams(startMs, endMs))
+		defer func() { _ = client.Close() }()
+		result, err := client.InfraAvg(cmd.Context(), kind, startMs, endMs)
 		if err != nil {
 			return err
 		}
@@ -156,17 +159,8 @@ func newInfraRangeDetailCmd(app *App, use, short, kind string, series bool) *cob
 			if err != nil {
 				return err
 			}
-			path := "/v1/infrastructure/" + kind + "/" + url.PathEscape(args[0])
-			if series {
-				path += "/series"
-			} else {
-				path += "/overview"
-			}
-			params := queryclient.RangeParams(startMs, endMs)
-			if series {
-				params.Set("metric", metric)
-			}
-			result, err := client.GetJSON(cmd.Context(), path, params)
+			defer func() { _ = client.Close() }()
+			result, err := client.InfraDetail(cmd.Context(), kind, args[0], startMs, endMs, metric, series)
 			if err != nil {
 				return err
 			}
@@ -188,7 +182,8 @@ func newInfraNodeSummaryCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/infrastructure/nodes/summary", queryclient.RangeParams(startMs, endMs))
+		defer func() { _ = client.Close() }()
+		result, err := client.InfraNodesSummary(cmd.Context(), startMs, endMs)
 		if err != nil {
 			return err
 		}
@@ -205,8 +200,8 @@ func newInfraNodeServicesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		path := "/v1/infrastructure/nodes/" + url.PathEscape(args[0]) + "/services"
-		result, err := client.GetJSON(cmd.Context(), path, queryclient.RangeParams(startMs, endMs))
+		defer func() { _ = client.Close() }()
+		result, err := client.InfraNodeServices(cmd.Context(), args[0], startMs, endMs)
 		if err != nil {
 			return err
 		}

@@ -2,9 +2,9 @@
 
 > Optikk is an OpenTelemetry-native observability platform: traces, logs,
 > metrics, dashboards, monitors, and LLM observability, queried through a web
-> app, an HTTP API, and the `optikk` CLI. AI coding agents can drive the full
-> lifecycle — signup, team onboarding, instrumentation, and issue
-> investigation — through the CLI alone.
+> app (REST/JSON), a gRPC API (TLS 1.3), and the `optikk` CLI (v2). AI coding
+> agents can drive the full lifecycle — signup, team onboarding,
+> instrumentation, live tailing, and issue investigation — through the CLI alone.
 
 ## Getting started (agents)
 
@@ -16,9 +16,10 @@ Install the CLI, then follow the agent guide:
 
 - Agent guide: https://optikk.in/agents.md
 - Machine-readable command tree: `optikk agent schema`
-- Always pass `--agent`: JSON on stdout, status/errors on stderr,
+- Always pass `--agent`: JSON on stdout (NDJSON for `logs tail`, `traces tail`, `monitors watch`), status/errors on stderr,
   taxonomized exit codes (0 ok · 1 error · 2 usage · 3 auth · 4 network · 5 api · 10 update available).
 - Use `--fields a,b` to project JSON/YAML output and `--dry-run` on mutating commands before applying changes.
+- Override target with `--grpc-addr` or `OPTIKK_GRPC_ADDR` (default `grpc.optikk.in:443`, TLS 1.3 required).
 - Signup requires the human's explicit consent to https://optikk.in/terms —
   agents must ask before passing `--accept-terms`.
 
@@ -29,6 +30,7 @@ Install the CLI, then follow the agent guide:
   loop `optikk verify --agent --from 15m` until exit 0.
 - Investigate: `services list` → `errors list` → `traces get` /
   `traces critical-path` → `logs trace <trace-id>` → `errors latest <group-id>`.
+- Stream: `optikk logs tail --agent`, `optikk traces tail --agent`, `optikk monitors watch --agent`.
 - Team: `optikk users add dev@example.com` (emails a set-password link).
 
 ## Links

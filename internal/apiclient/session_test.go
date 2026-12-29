@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	authv1 "github.com/optikklabs/proto/gen/go/optikk/query/auth/v1"
 )
 
 func makeTestJWT(exp time.Time) string {
@@ -21,33 +24,26 @@ func TestEnsureAccessTokenRefreshesWhenExpired(t *testing.T) {
 
 	fresh := makeTestJWT(time.Now().Add(15 * time.Minute))
 	var called int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called++
-		if r.URL.Path != "/api/v1/auth/cli/refresh" {
-			t.Errorf("unexpected path %s", r.URL.Path)
-		}
-		var req map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req["refreshToken"] != "rt-old" {
-			t.Errorf("refreshToken = %q, want rt-old", req["refreshToken"])
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"success": true,
-			"data": map[string]any{
-				"accessToken":      fresh,
-				"expiresIn":        900,
-				"refreshToken":     "rt-new",
-				"refreshExpiresIn": 3600,
-				"user":             map[string]any{"id": 5, "email": "u@optikk.in"},
-				"tenant":           map[string]any{"id": 2, "name": "acme"},
-			},
-		})
-	}))
-	defer srv.Close()
+	conn := startFakeAuthConn(t, &fakeAuthServer{
+		refreshCLIFn: func(_ context.Context, req *authv1.RefreshCLITokenRequest) (*authv1.CLISession, error) {
+			called++
+			if req.RefreshToken != "rt-old" {
+				t.Errorf("refreshToken = %q, want rt-old", req.RefreshToken)
+			}
+			return &authv1.CLISession{
+				AccessToken:      fresh,
+				ExpiresIn:        900,
+				RefreshToken:     "rt-new",
+				RefreshExpiresIn: 3600,
+				User:             &authv1.AuthUserSummary{Id: 5, Email: "u@optikk.in"},
+				Tenant:           &authv1.AuthTenantSummary{Id: 2, Name: "acme"},
+			}, nil
+		},
+	})
 
+	target := "grpc.optikk.in:443"
 	expired := makeTestJWT(time.Now().Add(-1 * time.Minute))
-	if err := SaveSession(srv.URL, SessionUpdate{
+	if err := SaveSession(target, SessionUpdate{
 		AccessToken:      expired,
 		RefreshToken:     "rt-old",
 		RefreshExpiresIn: 3600,
@@ -55,7 +51,7 @@ func TestEnsureAccessTokenRefreshesWhenExpired(t *testing.T) {
 		t.Fatalf("SaveSession: %v", err)
 	}
 
-	got, err := EnsureAccessToken(context.Background(), srv.URL)
+	got, err := ensureAccessTokenWithClient(context.Background(), target, NewWithConn(target, conn))
 	if err != nil {
 		t.Fatalf("EnsureAccessToken: %v", err)
 	}
@@ -68,8 +64,7 @@ func TestEnsureAccessTokenRefreshesWhenExpired(t *testing.T) {
 		t.Errorf("unexpected saved context: %+v", ctx)
 	}
 
-	// Second call must reuse fresh token without calling refresh again.
-	got2, err := EnsureAccessToken(context.Background(), srv.URL)
+	got2, err := ensureAccessTokenWithClient(context.Background(), target, NewWithConn(target, conn))
 	if err != nil || got2 != fresh || called != 1 {
 		t.Fatalf("second call got=%q err=%v called=%d", got2, err, called)
 	}
@@ -78,29 +73,26 @@ func TestEnsureAccessTokenRefreshesWhenExpired(t *testing.T) {
 func TestEnsureAccessTokenClearsSessionOnUnauthorized(t *testing.T) {
 	isolateHome(t)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"success": false,
-			"error":   map[string]string{"code": "UNAUTHORIZED", "message": "revoked"},
-		})
-	}))
-	defer srv.Close()
+	conn := startFakeAuthConn(t, &fakeAuthServer{
+		refreshCLIFn: func(context.Context, *authv1.RefreshCLITokenRequest) (*authv1.CLISession, error) {
+			return nil, status.Error(codes.Unauthenticated, "revoked")
+		},
+	})
 
+	target := "grpc.optikk.in:443"
 	expired := makeTestJWT(time.Now().Add(-1 * time.Minute))
-	if err := SaveSession(srv.URL, SessionUpdate{
+	if err := SaveSession(target, SessionUpdate{
 		AccessToken:  expired,
 		RefreshToken: "rt-dead",
 	}); err != nil {
 		t.Fatalf("SaveSession: %v", err)
 	}
 
-	if _, err := EnsureAccessToken(context.Background(), srv.URL); err == nil {
-		t.Fatal("expected error on 401 refresh")
+	if _, err := ensureAccessTokenWithClient(context.Background(), target, NewWithConn(target, conn)); err == nil {
+		t.Fatal("expected error on unauthenticated refresh")
 	}
 	if _, err := LoadSession(); err == nil {
-		t.Fatal("expected local session to be cleared after 401 refresh")
+		t.Fatal("expected local session to be cleared after unauthenticated refresh")
 	}
 }
 
@@ -108,28 +100,22 @@ func TestEnsureAccessTokenSkipsDiskWriteOnGraceWindowResponse(t *testing.T) {
 	isolateHome(t)
 
 	fresh := makeTestJWT(time.Now().Add(15 * time.Minute))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"success": true,
-			"data": map[string]any{
-				"accessToken": fresh,
-				"expiresIn":   900,
-			},
-		})
-	}))
-	defer srv.Close()
+	conn := startFakeAuthConn(t, &fakeAuthServer{
+		refreshCLIFn: func(context.Context, *authv1.RefreshCLITokenRequest) (*authv1.CLISession, error) {
+			return &authv1.CLISession{AccessToken: fresh, ExpiresIn: 900}, nil
+		},
+	})
 
+	target := "grpc.optikk.in:443"
 	expired := makeTestJWT(time.Now().Add(-1 * time.Minute))
-	if err := SaveSession(srv.URL, SessionUpdate{
+	if err := SaveSession(target, SessionUpdate{
 		AccessToken:  expired,
 		RefreshToken: "rt-winner",
 	}); err != nil {
 		t.Fatalf("SaveSession: %v", err)
 	}
 
-	// Grace-window refresh with empty RefreshToken leaves disk untouched.
-	got, err := EnsureAccessToken(context.Background(), srv.URL)
+	got, err := ensureAccessTokenWithClient(context.Background(), target, NewWithConn(target, conn))
 	if err != nil {
 		t.Fatalf("EnsureAccessToken: %v", err)
 	}
@@ -140,12 +126,11 @@ func TestEnsureAccessTokenSkipsDiskWriteOnGraceWindowResponse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CurrentContext: %v", err)
 	}
-	if ctx.RefreshToken != "rt-winner" || ctx.Token != expired || ctx.APIURL != srv.URL {
+	if ctx.RefreshToken != "rt-winner" || ctx.Token != expired || ctx.GRPCAddr != target {
 		t.Errorf("grace-window refresh unexpectedly modified disk: %+v", ctx)
 	}
 
-	// Different origin must be rejected without sending the refresh token.
-	if _, err := EnsureAccessToken(context.Background(), "https://attacker.example.com"); err == nil {
-		t.Fatal("expected error when session origin differs from requested apiBase")
+	if _, err := ensureAccessTokenWithClient(context.Background(), "attacker.example.com:443", NewWithConn("attacker.example.com:443", conn)); err == nil {
+		t.Fatal("expected error when session origin differs from requested target")
 	}
 }

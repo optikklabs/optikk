@@ -15,11 +15,11 @@ import (
 func newLogsCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logs",
-		Short: "Search and inspect logs",
-		Long:  "Query the logs API — search by DSL, view log details.",
+		Short: "Search, tail, and inspect logs",
 	}
 	cmd.AddCommand(
 		newLogsSearchCmd(app),
+		newLogsTailCmd(app),
 		newLogsGetCmd(app),
 		newSuggestCmd(app, "logs"),
 		newLogsTraceCmd(app),
@@ -30,8 +30,52 @@ func newLogsCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-// newLogsTraceCmd lists every log emitted within one trace — the log↔trace
-// pivot used when investigating a failing request.
+func newLogsTailCmd(app *App) *cobra.Command {
+	var query string
+	var pollMs int
+	cmd := &cobra.Command{
+		Use:     "tail",
+		Short:   "Stream live logs matching a DSL query",
+		Example: `  optikk logs tail --query "severity_text:ERROR service:api"`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			client, err := resolveClient(cmd, app)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = client.Close() }()
+			var filters dsl.LogFilters
+			if query != "" {
+				filters, err = parseFilters(query, dsl.LogKnownFields, dsl.MapToLogFilters)
+				if err != nil {
+					return err
+				}
+			}
+			out := resolveOutput(cmd, app)
+			cursor := ""
+			for {
+				cursor, err = client.TailLogs(cmd.Context(), filters, cursor, pollMs, func(l queryclient.Log, _ string) error {
+					if out.Format == output.FormatJSON || out.Format == output.FormatYAML || app.AgentMode {
+						writeNDJSON(out.Out, l)
+						return nil
+					}
+					_, werr := fmt.Fprintf(out.Out, "%s  %-16s %-5s  %s\n",
+						time.UnixMilli(l.TimestampMs).Format("15:04:05.000"), l.Service, l.SeverityText, l.Body)
+					return werr
+				})
+				if cmd.Context().Err() != nil {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+			}
+		},
+	}
+	cmd.Flags().StringVarP(&query, "query", "q", "", "DSL filter expression")
+	cmd.Flags().IntVar(&pollMs, "poll-ms", 2000, "server poll interval in milliseconds (1000-10000)")
+	return cmd
+}
+
 func newLogsTraceCmd(app *App) *cobra.Command {
 	var limit int
 	var from, to string
@@ -45,6 +89,7 @@ func newLogsTraceCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
 			if err != nil {
 				return err
@@ -62,7 +107,6 @@ func newLogsTraceCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-// logRow renders one log line for table output, truncating long bodies.
 func logRow(l queryclient.Log) []string {
 	body := l.Body
 	if len(body) > 120 {
@@ -76,7 +120,6 @@ func logRow(l queryclient.Log) []string {
 	}
 }
 
-// newLogsAggCmd builds a DSL-filtered log aggregation command emitting raw JSON.
 func newLogsAggCmd(app *App, use, short string, fn func(*queryclient.Client, context.Context, queryclient.LogsRangeRequest) (any, error)) *cobra.Command {
 	var query, from, to string
 	cmd := &cobra.Command{
@@ -88,6 +131,7 @@ func newLogsAggCmd(app *App, use, short string, fn func(*queryclient.Client, con
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			req := queryclient.LogsRangeRequest{StartMs: startMs, EndMs: endMs}
 			if query != "" {
 				req.LogFilters, err = parseFilters(query, dsl.LogKnownFields, dsl.MapToLogFilters)
@@ -102,7 +146,7 @@ func newLogsAggCmd(app *App, use, short string, fn func(*queryclient.Client, con
 			return out.WriteDocument(resp)
 		},
 	}
-	cmd.Flags().StringVarP(&query, "query", "q", "", "Datadog-style DSL filter")
+	cmd.Flags().StringVarP(&query, "query", "q", "", "DSL filter expression")
 	addRangeFlags(cmd, &from, &to)
 	return cmd
 }
@@ -120,6 +164,7 @@ func newLogsSearchCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 
 			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
@@ -151,7 +196,7 @@ func newLogsSearchCmd(app *App) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&query, "query", "q", "", `Datadog-style DSL (e.g. "severity_text:ERROR")`)
+	cmd.Flags().StringVarP(&query, "query", "q", "", `DSL filter (e.g. "severity_text:ERROR")`)
 	cmd.Flags().StringVar(&from, "from", "1h", "start time (1h, 15m, 7d, ISO8601, epoch-ms)")
 	cmd.Flags().StringVar(&to, "to", "now", "end time")
 	cmd.Flags().IntVar(&limit, "limit", 20, "max results")

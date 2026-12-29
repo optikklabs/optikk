@@ -1,5 +1,5 @@
-// Package clitime parses Datadog-compatible time specifications for --from
-// and --to CLI flags. Accepted formats:
+// Package clitime parses time specifications for --from and --to flags.
+// Accepted formats:
 //
 //   - Relative durations: "1h", "15m", "7d", "30s"
 //   - Special keyword:    "now"
@@ -22,19 +22,16 @@ func Parse(input string, now time.Time) (int64, error) {
 		return now.UnixMilli(), nil
 	}
 
-	// Try relative duration first (e.g. "1h", "15m", "7d").
 	if dur, ok := parseRelative(input); ok {
 		return now.Add(-dur).UnixMilli(), nil
 	}
 
-	// Try epoch milliseconds (all digits, at least 10 chars to avoid ambiguity).
 	if len(input) >= 10 {
 		if ms, err := strconv.ParseInt(input, 10, 64); err == nil {
 			return ms, nil
 		}
 	}
 
-	// Try ISO 8601 formats.
 	for _, layout := range []string{
 		time.RFC3339,
 		time.RFC3339Nano,
@@ -71,7 +68,6 @@ func ParseRange(from, to string, now time.Time) (startMs, endMs int64, err error
 	return startMs, endMs, nil
 }
 
-// parseRelative handles suffixed duration strings like "1h", "15m", "7d", "30s".
 func parseRelative(s string) (time.Duration, bool) {
 	if len(s) < 2 {
 		return 0, false

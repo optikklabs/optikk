@@ -4,18 +4,19 @@ import "testing"
 
 func TestOTLPEndpoint(t *testing.T) {
 	cases := []struct {
-		name    string
-		apiBase string
-		want    string
+		name   string
+		target string
+		want   string
 	}{
-		{name: "localhost", apiBase: "http://localhost:8080", want: "http://localhost:4318"},
-		{name: "hosted swaps api to ingest", apiBase: "https://api.optikk.in", want: "https://ingest.optikk.in:4318"},
-		{name: "bare ip keeps host", apiBase: "http://10.0.0.5", want: "http://10.0.0.5:4318"},
+		{name: "localhost", target: "localhost:19092", want: "http://localhost:4318"},
+		{name: "hosted grpc host swaps to ingest", target: "grpc.optikk.in:443", want: "https://ingest.optikk.in:4318"},
+		{name: "grpcs scheme swaps grpc to ingest", target: "grpcs://grpc.optikk.in:443", want: "https://ingest.optikk.in:4318"},
+		{name: "bare ip keeps host", target: "10.0.0.5:443", want: "https://10.0.0.5:4318"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := otlpEndpoint(tc.apiBase); got != tc.want {
-				t.Errorf("otlpEndpoint(%q) = %q, want %q", tc.apiBase, got, tc.want)
+			if got := otlpEndpoint(tc.target); got != tc.want {
+				t.Errorf("otlpEndpoint(%q) = %q, want %q", tc.target, got, tc.want)
 			}
 		})
 	}
@@ -23,7 +24,7 @@ func TestOTLPEndpoint(t *testing.T) {
 
 func TestOTLPEndpointEnvOverride(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://custom:9999")
-	if got := otlpEndpoint("https://api.optikk.in"); got != "https://custom:9999" {
+	if got := otlpEndpoint("grpc.optikk.in:443"); got != "https://custom:9999" {
 		t.Errorf("otlpEndpoint with env override = %q, want the env value", got)
 	}
 }

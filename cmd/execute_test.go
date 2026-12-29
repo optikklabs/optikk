@@ -53,7 +53,7 @@ func TestExitCodesEndToEnd(t *testing.T) {
 		{name: "keys revoke without --yes is usage", args: []string{"--agent", "keys", "revoke"}, want: 2},
 		{name: "unknown flag is usage", args: []string{"--agent", "traces", "search", "--nope"}, want: 2},
 		{name: "unauthenticated data command is auth", args: []string{"--agent", "traces", "search"}, want: 3},
-		{name: "unreachable api is network", args: []string{"--agent", "--api-url", "https://127.0.0.1:1", "errors", "list"},
+		{name: "unreachable api is network", args: []string{"--agent", "--grpc-addr", "127.0.0.1:1", "errors", "list"},
 			env: map[string]string{"OPTIKK_TOKEN": "x"}, want: 4},
 	}
 	for _, tc := range cases {

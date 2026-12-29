@@ -17,9 +17,8 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
-// Context is one named CLI profile: API target, identity metadata, and session tokens.
 type Context struct {
-	APIURL           string `json:"api_url"`
+	GRPCAddr         string `json:"grpc_addr,omitempty"`
 	TenantID         int64  `json:"team_id,omitempty"`
 	Email            string `json:"email,omitempty"`
 	Storage          string `json:"storage,omitempty"`
@@ -205,18 +204,14 @@ func currentName(cfg cliConfig) string {
 	return defaultContextName
 }
 
-// SaveSession replaces tokens and identity metadata under the current context.
-// Secrets go to the OS keyring unless OPTIKK_NO_KEYRING=1; if a context was
-// previously stored in the keyring and the keyring is unavailable, SaveSession
-// refuses to downgrade silently to plaintext.
-func SaveSession(apiBase string, s SessionUpdate) error {
+func SaveSession(grpcAddr string, s SessionUpdate) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
 	name := currentName(cfg)
 	entry := cfg.Contexts[name]
-	entry.APIURL = apiBase
+	entry.GRPCAddr = grpcAddr
 	entry.RefreshExpiresAt = ""
 	if s.RefreshToken != "" && s.RefreshExpiresIn > 0 {
 		entry.RefreshExpiresAt = time.Now().UTC().Add(time.Duration(s.RefreshExpiresIn) * time.Second).Format(time.RFC3339)
@@ -303,7 +298,7 @@ func LoadSession() (Context, error) {
 	return entry, nil
 }
 
-// ClearSession removes tokens and identity from the current context, preserving api_url and team_id.
+// ClearSession removes tokens and identity from the current context, preserving grpc_addr and team_id.
 func ClearSession() error {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -326,7 +321,6 @@ func ClearSession() error {
 	return saveConfig(cfg)
 }
 
-// CurrentContext returns the active context.
 func CurrentContext() (Context, error) {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -335,14 +329,13 @@ func CurrentContext() (Context, error) {
 	return cfg.Contexts[currentName(cfg)], nil
 }
 
-// SetContext upserts a context's API URL and tenant, preserving any session.
-func SetContext(name, apiURL string, tenantID int64) error {
+func SetContext(name, grpcAddr string, tenantID int64) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
 	entry := cfg.Contexts[name]
-	entry.APIURL = apiURL
+	entry.GRPCAddr = grpcAddr
 	entry.TenantID = tenantID
 	cfg.Contexts[name] = entry
 	if cfg.CurrentContext == "" {
@@ -351,7 +344,6 @@ func SetContext(name, apiURL string, tenantID int64) error {
 	return saveConfig(cfg)
 }
 
-// SetContextValue sets a single field on a named context ("api_url" or "tenant_id").
 func SetContextValue(name, key, value string) error {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -359,8 +351,8 @@ func SetContextValue(name, key, value string) error {
 	}
 	entry := cfg.Contexts[name]
 	switch key {
-	case "api_url":
-		entry.APIURL = value
+	case "grpc_addr":
+		entry.GRPCAddr = value
 	case "tenant_id":
 		id, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
@@ -368,7 +360,7 @@ func SetContextValue(name, key, value string) error {
 		}
 		entry.TenantID = id
 	default:
-		return fmt.Errorf("unknown key %q; supported keys: api_url, tenant_id", key)
+		return fmt.Errorf("unknown key %q; supported keys: grpc_addr, tenant_id", key)
 	}
 	cfg.Contexts[name] = entry
 	if cfg.CurrentContext == "" {
@@ -377,19 +369,17 @@ func SetContextValue(name, key, value string) error {
 	return saveConfig(cfg)
 }
 
-// UnsetContextValue clears a single field on a named context.
 func UnsetContextValue(name, key string) error {
 	switch key {
-	case "api_url":
+	case "grpc_addr":
 		return SetContextValue(name, key, "")
 	case "tenant_id":
 		return SetContextValue(name, key, "0")
 	default:
-		return fmt.Errorf("unknown key %q; supported keys: api_url, tenant_id", key)
+		return fmt.Errorf("unknown key %q; supported keys: grpc_addr, tenant_id", key)
 	}
 }
 
-// DeleteContext removes a context and any keyring entry stored for it.
 func DeleteContext(name string) error {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -409,7 +399,6 @@ func DeleteContext(name string) error {
 	return saveConfig(cfg)
 }
 
-// CurrentContextName returns the name of the active context.
 func CurrentContextName() (string, error) {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -422,20 +411,18 @@ func CurrentContextName() (string, error) {
 	return name, nil
 }
 
-// UseContext switches the active context, erroring if it does not exist.
 func UseContext(name string) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
 	if _, ok := cfg.Contexts[name]; !ok {
-		return fmt.Errorf("no such context %q; create it with: optikk config set-context %s --api-url <url>", name, name)
+		return fmt.Errorf("no such context %q; create it with: optikk config set-context %s --grpc-addr <host:port>", name, name)
 	}
 	cfg.CurrentContext = name
 	return saveConfig(cfg)
 }
 
-// ListContexts returns all contexts (sorted names) and the current one.
 func ListContexts() (names []string, contexts map[string]Context, current string, err error) {
 	cfg, err := loadConfig()
 	if err != nil {

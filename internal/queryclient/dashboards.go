@@ -2,15 +2,21 @@ package queryclient
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/url"
-	"strconv"
+
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	dashboardsv1 "github.com/optikklabs/proto/gen/go/optikk/query/dashboards/v1"
+	"github.com/optikklabs/optikk/internal/clierr"
 )
 
-// DashboardPage mirrors query/internal/modules/dashboards.DashboardPage.
+type DashboardOwner struct {
+	Name     string `json:"name"`
+	Initials string `json:"initials"`
+}
+
 type DashboardPage struct {
-	Owner       json.RawMessage `json:"owner"`
+	Owner       *DashboardOwner `json:"owner"`
 	WidgetCount int             `json:"widgetCount"`
 	ID          int64           `json:"id"`
 	Name        string          `json:"name"`
@@ -23,20 +29,18 @@ type DashboardPage struct {
 	UpdatedAtMs *int64          `json:"updatedAtMs"`
 }
 
-// DashboardWidget mirrors a dashboard widget.
 type DashboardWidget struct {
-	CreatedAtMs int64           `json:"createdAtMs"`
-	UpdatedAtMs *int64          `json:"updatedAtMs"`
-	ID          int64           `json:"id"`
-	PageID      int64           `json:"pageId"`
-	Spec        json.RawMessage `json:"spec"`
-	Position    int             `json:"position"`
+	CreatedAtMs int64          `json:"createdAtMs"`
+	UpdatedAtMs *int64         `json:"updatedAtMs"`
+	ID          int64          `json:"id"`
+	PageID      int64          `json:"pageId"`
+	Spec        map[string]any `json:"spec"`
+	Position    int            `json:"position"`
 }
 
-// Only the spec and position are portable between dashboards.
 type CreateWidgetRequest struct {
-	Spec     json.RawMessage `json:"spec"`
-	Position int             `json:"position"`
+	Spec     map[string]any `json:"spec"`
+	Position int            `json:"position"`
 }
 
 type CreatePageRequest struct {
@@ -68,62 +72,235 @@ type DashboardExport struct {
 	Widgets []DashboardWidget `json:"widgets"`
 }
 
-// ListDashboards returns one page and its continuation cursor.
+func fromProtoPage(p *dashboardsv1.DashboardPage) DashboardPage {
+	if p == nil {
+		return DashboardPage{}
+	}
+	var owner *DashboardOwner
+	if p.Owner != nil {
+		owner = &DashboardOwner{Name: p.Owner.Name, Initials: p.Owner.Initials}
+	}
+	return DashboardPage{
+		Owner:       owner,
+		WidgetCount: int(p.WidgetCount),
+		ID:          p.Id,
+		Name:        p.Name,
+		Description: p.Description,
+		Icon:        p.Icon,
+		IconColor:   p.IconColor,
+		Tags:        p.Tags,
+		IsFavorite:  p.IsFavorite,
+		CreatedAtMs: p.CreatedAtMs,
+		UpdatedAtMs: p.UpdatedAtMs,
+	}
+}
+
+func fromProtoWidget(w *dashboardsv1.DashboardWidget) DashboardWidget {
+	if w == nil {
+		return DashboardWidget{}
+	}
+	var spec map[string]any
+	if w.Spec != nil {
+		spec = w.Spec.AsMap()
+	}
+	return DashboardWidget{
+		ID:          w.Id,
+		PageID:      w.PageId,
+		Spec:        spec,
+		Position:    int(w.Position),
+		CreatedAtMs: w.CreatedAtMs,
+		UpdatedAtMs: w.UpdatedAtMs,
+	}
+}
+
+func specToStruct(spec map[string]any) (*structpb.Struct, error) {
+	if spec == nil {
+		return nil, nil
+	}
+	return structpb.NewStruct(spec)
+}
+
 func (c *Client) ListDashboards(ctx context.Context, search, tag string, favorite bool, limit int, cursor string) (*Page[DashboardPage], error) {
-	params := url.Values{"limit": {strconv.Itoa(limit)}}
-	if cursor != "" {
-		params.Set("cursor", cursor)
-	}
-	if search != "" {
-		params.Set("q", search)
-	}
-	if tag != "" {
-		params.Set("tag", tag)
-	}
-	if favorite {
-		params.Set("favorite", "true")
-	}
-	path := "/v1/dashboard-pages?" + params.Encode()
-	var response Page[DashboardPage]
-	if err := c.do(ctx, "GET", path, nil, &response); err != nil {
+	conn, err := c.ensureConn()
+	if err != nil {
 		return nil, err
 	}
-	return &response, nil
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := dashboardsv1.NewDashboardsServiceClient(conn).ListPages(rctx, &dashboardsv1.ListPagesRequest{
+		Search: search, Tag: tag, Favorite: favorite, Limit: int32(limit), Cursor: cursor,
+	})
+	if err != nil {
+		return nil, clierr.FromGRPC(c.target, "DashboardsService.ListPages", err)
+	}
+	items := make([]DashboardPage, len(resp.Results))
+	for i, p := range resp.Results {
+		items[i] = fromProtoPage(p)
+	}
+	total := int(resp.Total)
+	return &Page[DashboardPage]{Total: &total, Results: items, PageInfo: fromProtoPageInfo(resp.PageInfo)}, nil
 }
 
-// GetDashboard returns a single dashboard page.
 func (c *Client) GetDashboard(ctx context.Context, id int64) (*DashboardDetail, error) {
-	var page DashboardDetail
-	if err := c.do(ctx, "GET", fmt.Sprintf("/v1/dashboard-pages/%d", id), nil, &page); err != nil {
+	conn, err := c.ensureConn()
+	if err != nil {
 		return nil, err
 	}
-	return &page, nil
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := dashboardsv1.NewDashboardsServiceClient(conn).GetPage(rctx, &dashboardsv1.GetPageRequest{Id: id})
+	if err != nil {
+		return nil, clierr.FromGRPC(c.target, "DashboardsService.GetPage", err)
+	}
+	widgets := make([]DashboardWidget, len(resp.Widgets))
+	for i, w := range resp.Widgets {
+		widgets[i] = fromProtoWidget(w)
+	}
+	return &DashboardDetail{DashboardPage: fromProtoPage(resp.Page), Widgets: widgets}, nil
 }
 
-// CreateDashboard creates a new dashboard page.
 func (c *Client) CreateDashboard(ctx context.Context, req CreatePageRequest) (*DashboardPage, error) {
-	var page DashboardPage
-	if err := c.do(ctx, "POST", "/v1/dashboard-pages", req, &page); err != nil {
+	conn, err := c.ensureConn()
+	if err != nil {
 		return nil, err
 	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	widgets := make([]*dashboardsv1.CreateWidgetInput, len(req.Widgets))
+	for i, w := range req.Widgets {
+		spec, err := specToStruct(w.Spec)
+		if err != nil {
+			return nil, err
+		}
+		widgets[i] = &dashboardsv1.CreateWidgetInput{Spec: spec, Position: int32(w.Position)}
+	}
+	resp, err := dashboardsv1.NewDashboardsServiceClient(conn).CreatePage(rctx, &dashboardsv1.CreatePageRequest{
+		Name: req.Name, Description: req.Description, Icon: req.Icon, IconColor: req.IconColor,
+		Tags: req.Tags, IsFavorite: req.IsFavorite, Widgets: widgets,
+	})
+	if err != nil {
+		return nil, clierr.FromGRPC(c.target, "DashboardsService.CreatePage", err)
+	}
+	page := fromProtoPage(resp)
 	return &page, nil
 }
 
-// UpdateDashboard updates an existing dashboard page.
 func (c *Client) UpdateDashboard(ctx context.Context, id int64, req UpdatePageRequest) (*DashboardPage, error) {
-	var page DashboardPage
-	if err := c.do(ctx, "PATCH", fmt.Sprintf("/v1/dashboard-pages/%d", id), req, &page); err != nil {
+	conn, err := c.ensureConn()
+	if err != nil {
 		return nil, err
 	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	pb := &dashboardsv1.UpdatePageRequest{Id: id}
+	var paths []string
+	if req.Name != nil {
+		pb.Name = req.Name
+		paths = append(paths, "name")
+	}
+	if req.Description != nil {
+		pb.Description = req.Description
+		paths = append(paths, "description")
+	}
+	if req.Icon != nil {
+		pb.Icon = req.Icon
+		paths = append(paths, "icon")
+	}
+	if req.IconColor != nil {
+		pb.IconColor = req.IconColor
+		paths = append(paths, "icon_color")
+	}
+	if req.Tags != nil {
+		pb.Tags = *req.Tags
+		paths = append(paths, "tags")
+	}
+	if req.IsFavorite != nil {
+		pb.IsFavorite = req.IsFavorite
+		paths = append(paths, "is_favorite")
+	}
+	if len(paths) > 0 {
+		pb.UpdateMask = &fieldmaskpb.FieldMask{Paths: paths}
+	}
+	resp, err := dashboardsv1.NewDashboardsServiceClient(conn).UpdatePage(rctx, pb)
+	if err != nil {
+		return nil, clierr.FromGRPC(c.target, "DashboardsService.UpdatePage", err)
+	}
+	page := fromProtoPage(resp)
 	return &page, nil
 }
 
-// DeleteDashboard deletes a dashboard page.
 func (c *Client) DeleteDashboard(ctx context.Context, id int64) error {
-	return c.do(ctx, "DELETE", fmt.Sprintf("/v1/dashboard-pages/%d", id), nil, nil)
+	conn, err := c.ensureConn()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	_, err = dashboardsv1.NewDashboardsServiceClient(conn).DeletePage(rctx, &dashboardsv1.DeletePageRequest{Id: id})
+	if err != nil {
+		return clierr.FromGRPC(c.target, "DashboardsService.DeletePage", err)
+	}
+	return nil
 }
 
-// ListWidgets returns widgets for a dashboard page.
+func (c *Client) CreateWidget(ctx context.Context, pageID int64, body CreateWidgetRequest) (*DashboardWidget, error) {
+	spec, err := specToStruct(body.Spec)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := c.ensureConn()
+	if err != nil {
+		return nil, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := dashboardsv1.NewDashboardsServiceClient(conn).CreateWidget(rctx, &dashboardsv1.CreateWidgetRequest{
+		PageId: pageID, Spec: spec, Position: int32(body.Position),
+	})
+	if err != nil {
+		return nil, clierr.FromGRPC(c.target, "DashboardsService.CreateWidget", err)
+	}
+	w := fromProtoWidget(resp)
+	return &w, nil
+}
+
+func (c *Client) UpdateWidget(ctx context.Context, pageID, widgetID int64, body CreateWidgetRequest) (*DashboardWidget, error) {
+	spec, err := specToStruct(body.Spec)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := c.ensureConn()
+	if err != nil {
+		return nil, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := dashboardsv1.NewDashboardsServiceClient(conn).UpdateWidget(rctx, &dashboardsv1.UpdateWidgetRequest{
+		PageId: pageID, WidgetId: widgetID, Spec: spec, Position: int32(body.Position),
+	})
+	if err != nil {
+		return nil, clierr.FromGRPC(c.target, "DashboardsService.UpdateWidget", err)
+	}
+	w := fromProtoWidget(resp)
+	return &w, nil
+}
+
+func (c *Client) DeleteWidget(ctx context.Context, pageID, widgetID int64) error {
+	conn, err := c.ensureConn()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	_, err = dashboardsv1.NewDashboardsServiceClient(conn).DeleteWidget(rctx, &dashboardsv1.DeleteWidgetRequest{
+		PageId: pageID, WidgetId: widgetID,
+	})
+	if err != nil {
+		return clierr.FromGRPC(c.target, "DashboardsService.DeleteWidget", err)
+	}
+	return nil
+}
+
 func (c *Client) ListWidgets(ctx context.Context, pageID int64) ([]DashboardWidget, error) {
 	detail, err := c.GetDashboard(ctx, pageID)
 	if err != nil {
@@ -132,7 +309,6 @@ func (c *Client) ListWidgets(ctx context.Context, pageID int64) ([]DashboardWidg
 	return detail.Widgets, nil
 }
 
-// ExportDashboard returns the full export shape (page + widgets).
 func (c *Client) ExportDashboard(ctx context.Context, id int64) (*DashboardExport, error) {
 	detail, err := c.GetDashboard(ctx, id)
 	if err != nil {

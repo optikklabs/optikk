@@ -2,8 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"net/http"
-	"net/url"
 
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
@@ -15,56 +13,125 @@ func newNotificationsCmd(app *App) *cobra.Command {
 		Short: "Manage notification integrations and routing",
 	}
 	cmd.AddCommand(
-		newSimpleGetCmd(app, "integrations", "List available notification integrations", "/v1/notifications/integrations"),
-		newNotificationResourceCmd(app, notificationResource{name: "channels", singular: "channel", supportsTest: true}),
-		newNotificationResourceCmd(app, notificationResource{name: "policies", singular: "policy"}),
-		newNotificationResourceCmd(app, notificationResource{name: "templates", singular: "template"}),
+		newSimpleGetCmd(app, "integrations", "List available notification integrations", func(c *queryclient.Client, cmd *cobra.Command) (any, error) {
+			return c.ListNotificationIntegrations(cmd.Context())
+		}),
+		newNotificationChannelsCmd(app),
+		newNotificationPoliciesCmd(app),
+		newNotificationTemplatesCmd(app),
 	)
 	return cmd
 }
 
-type notificationResource struct {
-	name         string
-	singular     string
-	supportsTest bool
-}
-
-func (r notificationResource) path(id string) string {
-	path := "/v1/notifications/" + r.name
-	if id != "" {
-		path += "/" + url.PathEscape(id)
+func newNotificationChannelsCmd(app *App) *cobra.Command {
+	cmd := &cobra.Command{Use: "channels", Short: "Manage notification channels"}
+	var isDryRun bool
+	testCmd := &cobra.Command{
+		Use:   "test <id>",
+		Short: "Send a test through a notification channel",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
+			}
+			if isDryRun {
+				return dryRun(cmd, app, "NotificationsService.TestChannel", map[string]any{"id": id})
+			}
+			return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
+				return client.TestChannel(cmd.Context(), id)
+			})
+		},
 	}
-	return path
-}
-
-func newNotificationResourceCmd(app *App, resource notificationResource) *cobra.Command {
-	cmd := &cobra.Command{Use: resource.name, Short: "Manage notification " + resource.name}
+	testCmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
 	cmd.AddCommand(
-		newSimpleGetCmd(app, "list", "List notification "+resource.name, resource.path("")),
-		newFileWriteCmd(app, "create", "Create a notification "+resource.singular, 0, http.MethodPost, func([]string) string { return resource.path("") }),
-		newFileWriteCmd(app, "update <id>", "Update a notification "+resource.singular, 1, http.MethodPatch, func(args []string) string { return resource.path(args[0]) }),
-		newConfirmedDeleteCmd(app, "delete <id>", "Delete a notification "+resource.singular, 1,
-			func(args []string) string { return resource.singular + " " + args[0] },
-			func(args []string) string { return resource.path(args[0]) },
-		),
-	)
-	if resource.supportsTest {
-		var isDryRun bool
-		testCmd := &cobra.Command{
-			Use:   "test <id>",
-			Short: fmt.Sprintf("Send a test through a notification %s", resource.singular),
-			Args:  cobra.ExactArgs(1),
-			RunE: func(cmd *cobra.Command, args []string) error {
-				if isDryRun {
-					return dryRun(cmd, app, http.MethodPost, resource.path(args[0])+"/test", map[string]any{})
+		newSimpleGetCmd(app, "list", "List notification channels", func(c *queryclient.Client, cmd *cobra.Command) (any, error) {
+			return c.ListChannels(cmd.Context())
+		}),
+		newTypedFileWriteCmd(app, "create", "Create a notification channel", 0, "NotificationsService.CreateChannel",
+			func(c *queryclient.Client, cmd *cobra.Command, _ []string, body queryclient.ChannelInput) (any, error) {
+				return c.CreateChannel(cmd.Context(), body)
+			}),
+		newTypedFileWriteCmd(app, "update <id>", "Update a notification channel", 1, "NotificationsService.UpdateChannel",
+			func(c *queryclient.Client, cmd *cobra.Command, args []string, body queryclient.ChannelInput) (any, error) {
+				id, err := parsePositiveID(args[0])
+				if err != nil {
+					return nil, err
 				}
-				return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
-					return client.PostJSON(cmd.Context(), resource.path(args[0])+"/test", map[string]any{})
-				})
-			},
-		}
-		testCmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
-		cmd.AddCommand(testCmd)
-	}
+				return c.UpdateChannel(cmd.Context(), id, body)
+			}),
+		newConfirmedDeleteCmd(app, "delete <id>", "Delete a notification channel", 1, "NotificationsService.DeleteChannel",
+			func(args []string) string { return "channel " + args[0] },
+			func(c *queryclient.Client, cmd *cobra.Command, args []string) error {
+				id, err := parsePositiveID(args[0])
+				if err != nil {
+					return err
+				}
+				return c.DeleteChannel(cmd.Context(), id)
+			}),
+		testCmd,
+	)
+	return cmd
+}
+
+func newNotificationPoliciesCmd(app *App) *cobra.Command {
+	cmd := &cobra.Command{Use: "policies", Short: "Manage notification policies"}
+	cmd.AddCommand(
+		newSimpleGetCmd(app, "list", "List notification policies", func(c *queryclient.Client, cmd *cobra.Command) (any, error) {
+			return c.ListPolicies(cmd.Context())
+		}),
+		newTypedFileWriteCmd(app, "create", "Create a notification policy", 0, "NotificationsService.CreatePolicy",
+			func(c *queryclient.Client, cmd *cobra.Command, _ []string, body queryclient.PolicyInput) (any, error) {
+				return c.CreatePolicy(cmd.Context(), body)
+			}),
+		newTypedFileWriteCmd(app, "update <id>", "Update a notification policy", 1, "NotificationsService.UpdatePolicy",
+			func(c *queryclient.Client, cmd *cobra.Command, args []string, body queryclient.PolicyInput) (any, error) {
+				id, err := parsePositiveID(args[0])
+				if err != nil {
+					return nil, err
+				}
+				return c.UpdatePolicy(cmd.Context(), id, body)
+			}),
+		newConfirmedDeleteCmd(app, "delete <id>", "Delete a notification policy", 1, "NotificationsService.DeletePolicy",
+			func(args []string) string { return "policy " + args[0] },
+			func(c *queryclient.Client, cmd *cobra.Command, args []string) error {
+				id, err := parsePositiveID(args[0])
+				if err != nil {
+					return err
+				}
+				return c.DeletePolicy(cmd.Context(), id)
+			}),
+	)
+	return cmd
+}
+
+func newNotificationTemplatesCmd(app *App) *cobra.Command {
+	cmd := &cobra.Command{Use: "templates", Short: "Manage notification templates"}
+	cmd.AddCommand(
+		newSimpleGetCmd(app, "list", "List notification templates", func(c *queryclient.Client, cmd *cobra.Command) (any, error) {
+			return c.ListTemplates(cmd.Context())
+		}),
+		newTypedFileWriteCmd(app, "create", "Create a notification template", 0, "NotificationsService.CreateTemplate",
+			func(c *queryclient.Client, cmd *cobra.Command, _ []string, body queryclient.TemplateInput) (any, error) {
+				return c.CreateTemplate(cmd.Context(), body)
+			}),
+		newTypedFileWriteCmd(app, "update <id>", "Update a notification template", 1, "NotificationsService.UpdateTemplate",
+			func(c *queryclient.Client, cmd *cobra.Command, args []string, body queryclient.TemplateInput) (any, error) {
+				id, err := parsePositiveID(args[0])
+				if err != nil {
+					return nil, err
+				}
+				return c.UpdateTemplate(cmd.Context(), id, body)
+			}),
+		newConfirmedDeleteCmd(app, "delete <id>", "Delete a notification template", 1, "NotificationsService.DeleteTemplate",
+			func(args []string) string { return fmt.Sprintf("template %s", args[0]) },
+			func(c *queryclient.Client, cmd *cobra.Command, args []string) error {
+				id, err := parsePositiveID(args[0])
+				if err != nil {
+					return err
+				}
+				return c.DeleteTemplate(cmd.Context(), id)
+			}),
+	)
 	return cmd
 }

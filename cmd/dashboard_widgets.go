@@ -2,8 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"net/http"
-	"net/url"
 
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
@@ -29,24 +27,39 @@ func newDashboardWidgetsCmd(app *App) *cobra.Command {
 				})
 			},
 		},
-		newFileWriteCmd(app, "create <page-id>", "Create a dashboard widget", 1, http.MethodPost, func(args []string) string {
-			return dashboardWidgetsPath(args[0], "")
-		}),
-		newFileWriteCmd(app, "update <page-id> <widget-id>", "Update a dashboard widget", 2, http.MethodPatch, func(args []string) string {
-			return dashboardWidgetsPath(args[0], args[1])
-		}),
-		newConfirmedDeleteCmd(app, "delete <page-id> <widget-id>", "Delete a dashboard widget", 2,
+		newTypedFileWriteCmd(app, "create <page-id>", "Create a dashboard widget", 1, "DashboardsService.CreateWidget",
+			func(c *queryclient.Client, cmd *cobra.Command, args []string, body queryclient.CreateWidgetRequest) (any, error) {
+				pageID, err := parsePositiveID(args[0])
+				if err != nil {
+					return nil, err
+				}
+				return c.CreateWidget(cmd.Context(), pageID, body)
+			}),
+		newTypedFileWriteCmd(app, "update <page-id> <widget-id>", "Update a dashboard widget", 2, "DashboardsService.UpdateWidget",
+			func(c *queryclient.Client, cmd *cobra.Command, args []string, body queryclient.CreateWidgetRequest) (any, error) {
+				pageID, err := parsePositiveID(args[0])
+				if err != nil {
+					return nil, err
+				}
+				widgetID, err := parsePositiveID(args[1])
+				if err != nil {
+					return nil, err
+				}
+				return c.UpdateWidget(cmd.Context(), pageID, widgetID, body)
+			}),
+		newConfirmedDeleteCmd(app, "delete <page-id> <widget-id>", "Delete a dashboard widget", 2, "DashboardsService.DeleteWidget",
 			func(args []string) string { return fmt.Sprintf("widget %s from page %s", args[1], args[0]) },
-			func(args []string) string { return dashboardWidgetsPath(args[0], args[1]) },
-		),
+			func(c *queryclient.Client, cmd *cobra.Command, args []string) error {
+				pageID, err := parsePositiveID(args[0])
+				if err != nil {
+					return err
+				}
+				widgetID, err := parsePositiveID(args[1])
+				if err != nil {
+					return err
+				}
+				return c.DeleteWidget(cmd.Context(), pageID, widgetID)
+			}),
 	)
 	return cmd
-}
-
-func dashboardWidgetsPath(pageID, widgetID string) string {
-	path := "/v1/dashboard-pages/" + url.PathEscape(pageID) + "/dashboards"
-	if widgetID != "" {
-		path += "/" + url.PathEscape(widgetID)
-	}
-	return path
 }

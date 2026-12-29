@@ -18,17 +18,14 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Format is the output serialization format.
 type Format string
 
 const (
 	FormatTable Format = "table"
 	FormatJSON  Format = "json"
 	FormatYAML  Format = "yaml"
-	FormatAuto  Format = "" // resolved at runtime
 )
 
-// Color mode values for --color.
 const (
 	ColorAuto   = "auto"
 	ColorAlways = "always"
@@ -52,7 +49,6 @@ func Resolve(explicit string, isAgent bool) Format {
 	return FormatJSON
 }
 
-// ValidateColorMode checks a --color flag value.
 func ValidateColorMode(mode string) error {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "", ColorAuto, ColorAlways, ColorNever:
@@ -92,7 +88,6 @@ func isTerminal(f *os.File) bool {
 	return fi.Mode()&os.ModeCharDevice != 0
 }
 
-// Writer writes formatted output to Out and human status messages to Err.
 type Writer struct {
 	Format    Format
 	Out       io.Writer
@@ -101,8 +96,6 @@ type Writer struct {
 	Fields    []string
 }
 
-// New creates a Writer with the resolved format writing data to out and
-// status messages to os.Stderr.
 func New(format Format, out io.Writer) *Writer {
 	return &Writer{Format: format, Out: out, Err: os.Stderr, ColorMode: ColorAuto}
 }
@@ -134,7 +127,6 @@ func WriteItems[T any](w *Writer, headers []string, items []T, rowFn func(T) []s
 	}
 }
 
-// WriteDocument respects the selected serialization for arbitrary API responses.
 func (w *Writer) WriteDocument(v any) error {
 	if w.Format == FormatYAML {
 		return w.WriteYAML(v)
@@ -142,7 +134,6 @@ func (w *Writer) WriteDocument(v any) error {
 	return w.WriteJSON(v)
 }
 
-// WriteTable renders a columnar table with headers.
 func (w *Writer) WriteTable(headers []string, rows [][]string) error {
 	tw := tabwriter.NewWriter(w.Out, 0, 4, 2, ' ', 0)
 	headerLine := make([]string, len(headers))
@@ -200,7 +191,6 @@ func (w *Writer) WriteYAML(v any) error {
 	return yaml.NewEncoder(w.Out).Encode(normalized)
 }
 
-// Success emits one result in the selected output format.
 func (w *Writer) Success(result any, format string, args ...any) error {
 	if w.Format == FormatJSON || w.Format == FormatYAML {
 		return w.WriteDocument(result)

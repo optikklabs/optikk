@@ -24,6 +24,7 @@ func newVerifyCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			totals, err := client.Verify(cmd.Context(), startMs, endMs)
 			if err != nil {
 				return err

@@ -17,8 +17,8 @@ func TestDashboardWorkflow(t *testing.T) {
 		t.Fatal(code, link)
 	}
 	code, patch := runCLI(t, "--agent", "dashboards", "update", "7", "--description=", "--tags=", "--favorite=false", "--dry-run")
-	var preview struct{ Body map[string]any }
-	if code != 0 || json.Unmarshal([]byte(patch), &preview) != nil || len(preview.Body) != 3 || preview.Body["description"] != "" || preview.Body["isFavorite"] != false || fmt.Sprint(preview.Body["tags"]) != "[]" {
+	var preview struct{ Request map[string]any }
+	if code != 0 || json.Unmarshal([]byte(patch), &preview) != nil || len(preview.Request) != 3 || preview.Request["description"] != "" || preview.Request["isFavorite"] != false || fmt.Sprint(preview.Request["tags"]) != "[]" {
 		t.Fatal(code, patch)
 	}
 	spec, err := os.ReadFile("../internal/queryclient/testdata/widget.json")
@@ -30,8 +30,8 @@ func TestDashboardWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body := runCLI(t, "--agent", "dashboards", "import", "-f", file, "--name", "copy", "--dry-run")
-	var plan struct{ Body map[string]any }
-	if code != 0 || json.Unmarshal([]byte(body), &plan) != nil || plan.Body["name"] != "copy" || plan.Body["widgets"] == nil || len(plan.Body) != 3 {
+	var plan struct{ Request map[string]any }
+	if code != 0 || json.Unmarshal([]byte(body), &plan) != nil || plan.Request["name"] != "copy" || plan.Request["widgets"] == nil || len(plan.Request) != 3 {
 		t.Fatal(code, body)
 	}
 	for _, invalid := range []string{`{"widgets":[]}`, `{"page":{"name":"old"}}`} {

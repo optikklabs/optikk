@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// FilterOp is the operator for a parsed filter.
 type FilterOp string
 
 const (
@@ -25,7 +24,6 @@ const (
 	OpNotExists FilterOp = "not_exists"
 )
 
-// Filter is a single parsed DSL filter (e.g. service:api → {Field:"service", Op:"eq", Value:"api"}).
 type Filter struct {
 	Field  string
 	Op     FilterOp
@@ -33,21 +31,17 @@ type Filter struct {
 	Values []string
 }
 
-// ParseError describes a problem at a specific offset in the DSL input.
 type ParseError struct {
 	Offset  int
 	Length  int
 	Message string
 }
 
-// ParseResult contains the parsed filters and any errors.
 type ParseResult struct {
 	Filters []Filter
 	Errors  []ParseError
 }
 
-// Parse converts a Datadog-style DSL string into filters. Mirrors
-// web/src/shared/search/dsl/parseDsl.ts.
 func Parse(input string, fields []KnownField) ParseResult {
 	var result ParseResult
 	var bounds durationBounds
@@ -177,7 +171,6 @@ func parseValue(raw string) (*parsedValue, string) {
 	}
 	if strings.HasPrefix(raw, "(") && strings.HasSuffix(raw, ")") {
 		inner := raw[1 : len(raw)-1]
-		// Split on " OR " (case-insensitive).
 		parts := splitOR(inner)
 		if len(parts) == 0 {
 			return nil, "Could not parse value"
@@ -238,14 +231,12 @@ func isValidAttrOp(op FilterOp) bool {
 }
 
 func isValidField(key string, fields []KnownField) bool {
-	// Custom attribute fields start with @.
 	if strings.HasPrefix(key, "@") {
 		return len(key) > 1
 	}
 	return FindKnownField(key, fields) != nil
 }
 
-// splitOR splits on " OR " (case-insensitive), trims, and drops empty parts.
 func splitOR(s string) []string {
 	var parts []string
 	quoted := false

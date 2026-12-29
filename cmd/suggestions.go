@@ -1,12 +1,6 @@
 package cmd
 
-import "github.com/optikklabs/optikk/internal/queryclient"
-
-import (
-	"net/url"
-
-	"github.com/spf13/cobra"
-)
+import "github.com/spf13/cobra"
 
 func newSuggestCmd(app *App, scope string) *cobra.Command {
 	var from, to, field, prefix string
@@ -16,8 +10,13 @@ func newSuggestCmd(app *App, scope string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		body := map[string]any{"startMs": startMs, "endMs": endMs, "field": field, "prefix": prefix, "limit": limit}
-		result, err := client.PostJSON(cmd.Context(), "/v1/"+scope+"/suggest", body)
+		defer func() { _ = client.Close() }()
+		var result any
+		if scope == "logs" {
+			result, err = client.SuggestLogs(cmd.Context(), startMs, endMs, field, prefix, limit)
+		} else {
+			result, err = client.SuggestTraces(cmd.Context(), startMs, endMs, field, prefix, limit)
+		}
 		if err != nil {
 			return err
 		}
@@ -38,7 +37,8 @@ func newLogsGetCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/logs/"+url.PathEscape(args[0]), queryclient.RangeParams(startMs, endMs))
+		defer func() { _ = client.Close() }()
+		result, err := client.GetLog(cmd.Context(), args[0], startMs, endMs)
 		if err != nil {
 			return err
 		}

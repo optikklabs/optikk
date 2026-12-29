@@ -16,14 +16,14 @@ func TestDryRunSkipsNetworkAndConfirmation(t *testing.T) {
 	}
 
 	cases := [][]string{
-		{"--agent", "--api-url", "https://127.0.0.1:1", "dashboards", "delete", "42", "--dry-run"},
-		{"--agent", "--api-url", "https://127.0.0.1:1", "dashboards", "create", "--name", "ops", "--dry-run"},
-		{"--agent", "--api-url", "https://127.0.0.1:1", "monitors", "delete", "7", "--dry-run"},
-		{"--agent", "--api-url", "https://127.0.0.1:1", "monitors", "mute", "7", "--duration", "30m", "--dry-run"},
-		{"--agent", "--api-url", "https://127.0.0.1:1", "notifications", "channels", "create", "-f", payload, "--dry-run"},
-		{"--agent", "--api-url", "https://127.0.0.1:1", "users", "remove", "9", "--dry-run"},
-		{"--agent", "--api-url", "https://127.0.0.1:1", "users", "add", "a@b.com", "--password", "supersecret", "--dry-run"},
-		{"--agent", "--api-url", "https://127.0.0.1:1", "auth", "change-password", "--current-password", "old", "--new-password", "new", "--dry-run"},
+		{"--agent", "--grpc-addr", "127.0.0.1:1", "dashboards", "delete", "42", "--dry-run"},
+		{"--agent", "--grpc-addr", "127.0.0.1:1", "dashboards", "create", "--name", "ops", "--dry-run"},
+		{"--agent", "--grpc-addr", "127.0.0.1:1", "monitors", "delete", "7", "--dry-run"},
+		{"--agent", "--grpc-addr", "127.0.0.1:1", "monitors", "mute", "7", "--duration", "30m", "--dry-run"},
+		{"--agent", "--grpc-addr", "127.0.0.1:1", "notifications", "channels", "create", "-f", payload, "--dry-run"},
+		{"--agent", "--grpc-addr", "127.0.0.1:1", "users", "remove", "9", "--dry-run"},
+		{"--agent", "--grpc-addr", "127.0.0.1:1", "users", "add", "a@b.com", "--password", "supersecret", "--dry-run"},
+		{"--agent", "--grpc-addr", "127.0.0.1:1", "auth", "change-password", "--current-password", "old", "--new-password", "new", "--dry-run"},
 	}
 
 	for _, args := range cases {
@@ -31,8 +31,8 @@ func TestDryRunSkipsNetworkAndConfirmation(t *testing.T) {
 		if code != 0 {
 			t.Errorf("%v: exit = %d, want 0 (out: %s)", args, code, out)
 		}
-		if !strings.Contains(out, `"dry_run": true`) {
-			t.Errorf("%v: missing dry_run envelope: %s", args, out)
+		if !strings.Contains(out, `"dry_run": true`) || !strings.Contains(out, `"rpc":`) {
+			t.Errorf("%v: missing dry_run/rpc envelope: %s", args, out)
 		}
 		if strings.Contains(out, "supersecret") || strings.Contains(out, `"old"`) {
 			t.Errorf("%v: secret leaked in dry-run output: %s", args, out)

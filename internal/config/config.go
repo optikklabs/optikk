@@ -1,4 +1,3 @@
-// Package config loads CLI configuration, merging a file, env vars, and flags.
 package config
 
 import (
@@ -10,21 +9,15 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Config is the merged CLI configuration. Flags override file/env values,
-// which are applied by the root command after Load.
 type Config struct {
-	Verbose bool `mapstructure:"verbose" yaml:"verbose"`
-
-	// Data-CLI fields (Datadog Pup-style).
-	ApiURL    string `mapstructure:"api_url" yaml:"api_url"` // OPTIKK_API_URL
-	Output    string `mapstructure:"output" yaml:"output"`   // OPTIKK_OUTPUT (table|json|yaml)
-	TenantID  int64  `mapstructure:"team_id" yaml:"team_id"` // OPTIKK_TENANT_ID
-	Token     string `mapstructure:"-" yaml:"-"`             // OPTIKK_TOKEN (runtime only)
-	AgentMode bool   `mapstructure:"-" yaml:"-"`             // OPTIKK_AGENT (runtime only)
+	Verbose   bool   `yaml:"verbose"`
+	GRPCAddr  string `yaml:"grpc_addr"`
+	Output    string `yaml:"output"`
+	TenantID  int64  `yaml:"team_id"`
+	Token     string `yaml:"-"`
+	AgentMode bool   `yaml:"-"`
 }
 
-// Load reads config from the given file (or the default search paths) plus
-// OPTIKK_* env vars. A missing file is not an error — defaults are returned.
 func Load(file string) (Config, error) {
 	cfg := Config{}
 	path, err := resolveConfigFile(file)
@@ -67,10 +60,8 @@ func applyEnv(cfg *Config) {
 			cfg.Verbose = parsed
 		}
 	}
-
-	// Data-CLI env vars (Datadog Pup-style).
-	if v := strings.TrimSpace(os.Getenv("OPTIKK_API_URL")); v != "" {
-		cfg.ApiURL = v
+	if v := strings.TrimSpace(os.Getenv("OPTIKK_GRPC_ADDR")); v != "" {
+		cfg.GRPCAddr = v
 	}
 	if v := strings.TrimSpace(os.Getenv("OPTIKK_OUTPUT")); v != "" {
 		cfg.Output = v

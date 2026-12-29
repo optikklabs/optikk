@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"strings"
@@ -20,7 +21,7 @@ func newSignupCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "signup",
 		Short: "Create an Optikk account, tenant and ingest API key",
-		Long: "Self-serve signup via POST /api/v1/auth/signup: creates your account and tenant,\n" +
+		Long: "Self-serve signup via AuthService.Signup over gRPC: creates your account and tenant,\n" +
 			"prints the tenant's ingest API key, and stores the CLI session in the OS keyring\n" +
 			"(with metadata at ~/.config/optikk/config.json).",
 		Example: "  optikk signup\n  optikk signup --email founder@startup.dev --org startup --name Founder",
@@ -30,6 +31,7 @@ func newSignupCmd(app *App) *cobra.Command {
 				return err
 			}
 			client := apiclient.New(apiBase)
+			defer func() { _ = client.Close() }()
 			res, err := signupInteractive(cmd, client, apiBase, si, allowPrompt(cmd, app))
 			if err != nil {
 				return err
@@ -243,28 +245,35 @@ func confirmTerms(cmd *cobra.Command, in *bufio.Reader, si *signupInput) error {
 	}
 }
 
-// otlpEndpoint maps the API base to Traefik's OTLP/HTTP entrypoint (:4318).
-// A deploy that fronts OTLP on a separate `ingest.<domain>` host has its `api`
-// label swapped to `ingest`; localhost/IPs keep their host. An explicit
-// OTEL_EXPORTER_OTLP_ENDPOINT env wins over the guess.
-//
-// 4318 is the public OTLP/HTTP port on the Traefik load balancer. The ingest
-// Service's own 18317/18318 are cluster-internal and not routable from an
-// SDK, so they must not appear here.
-func otlpEndpoint(apiBase string) string {
+// otlpEndpoint maps a gRPC target (host:port or grpcs://host:port) to the
+// public OTLP/HTTP entrypoint (:4318), swapping a leading grpc label to ingest.
+func otlpEndpoint(target string) string {
 	if v := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); v != "" {
 		return v
 	}
-	u, err := url.Parse(apiBase)
-	if err != nil || u.Host == "" {
-		return apiBase
+	raw := strings.TrimSpace(target)
+	scheme := "https"
+	hostport := raw
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return raw
+		}
+		hostport = u.Host
 	}
-	host := u.Hostname()
-	if label, rest, found := strings.Cut(host, "."); found && label == "api" {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	if label, rest, found := strings.Cut(host, "."); found && label == "grpc" {
 		host = "ingest." + rest
 	}
-	u.Host = host + ":4318"
-	return u.String()
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+		if !strings.Contains(raw, "://") {
+			scheme = "http"
+		}
+	}
+	return scheme + "://" + net.JoinHostPort(host, "4318")
 }
 
 // promptIfEmpty returns value, or reads one line from in after printing label.

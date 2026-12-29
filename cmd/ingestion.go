@@ -1,7 +1,5 @@
 package cmd
 
-import "github.com/optikklabs/optikk/internal/queryclient"
-
 import "github.com/spf13/cobra"
 
 func newIngestionCmd(app *App) *cobra.Command {
@@ -17,7 +15,8 @@ func newIngestionOverviewCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/ingestion/overview", queryclient.RangeParams(startMs, endMs))
+		defer func() { _ = client.Close() }()
+		result, err := client.IngestionOverview(cmd.Context(), startMs, endMs)
 		if err != nil {
 			return err
 		}

@@ -3,15 +3,12 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/clitime"
-
+	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -21,7 +18,6 @@ func newMonitorsCmd(app *App) *cobra.Command {
 		Use:     "monitors",
 		Aliases: []string{"mon"},
 		Short:   "Manage monitors and alerts",
-		Long:    "CRUD operations for monitors — list, get, create, update, delete, mute, unmute, ack, test.",
 	}
 	cmd.AddCommand(
 		newMonitorsListCmd(app),
@@ -37,7 +33,50 @@ func newMonitorsCmd(app *App) *cobra.Command {
 		newMonitorWindowCmd(app, "series <id>", "Show a monitor evaluation series", "series"),
 		newMonitorWindowCmd(app, "status-timeline <id>", "Show monitor status bands", "status-timeline"),
 		newMonitorActivityCmd(app),
+		newMonitorWatchCmd(app),
 	)
+	return cmd
+}
+
+func newMonitorWatchCmd(app *App) *cobra.Command {
+	var monitorID int64
+	var pollMs int
+	cmd := &cobra.Command{
+		Use:   "watch",
+		Short: "Stream live monitor events",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			client, err := resolveClient(cmd, app)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = client.Close() }()
+			var idPtr *int64
+			if monitorID > 0 {
+				idPtr = &monitorID
+			}
+			out := resolveOutput(cmd, app)
+			sinceMs := time.Now().Add(-time.Minute).UnixMilli()
+			for {
+				sinceMs, err = client.WatchMonitorEvents(cmd.Context(), idPtr, sinceMs, pollMs, func(ev queryclient.MonitorEvent, _ int64) error {
+					if out.Format == output.FormatJSON || out.Format == output.FormatYAML || app.AgentMode {
+						writeNDJSON(out.Out, ev)
+						return nil
+					}
+					_, werr := fmt.Fprintf(out.Out, "%s  [%d] %-20s %-10s %s\n",
+						time.UnixMilli(ev.StartedAtMs).Format("15:04:05"), ev.MonitorID, ev.MonitorName, ev.Kind, ev.Note)
+					return werr
+				})
+				if cmd.Context().Err() != nil {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+			}
+		},
+	}
+	cmd.Flags().Int64Var(&monitorID, "id", 0, "optional monitor id to watch")
+	cmd.Flags().IntVar(&pollMs, "poll-ms", 2000, "server poll interval in milliseconds (1000-10000)")
 	return cmd
 }
 
@@ -55,6 +94,7 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 
 			var mutedFilter *bool
@@ -104,6 +144,7 @@ func newMonitorsGetCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			id, err := parsePositiveID(args[0])
 			if err != nil {
@@ -131,15 +172,20 @@ func newMonitorsCreateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("reading file: %w", err)
 			}
+			var spec queryclient.MonitorSpec
+			if err := json.Unmarshal(data, &spec); err != nil {
+				return fmt.Errorf("parsing monitor file: %w", err)
+			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPost, "/v1/monitors", json.RawMessage(data))
+				return dryRun(cmd, app, "MonitorsService.CreateMonitor", spec)
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
-			mon, err := client.CreateMonitor(cmd.Context(), json.RawMessage(data))
+			mon, err := client.CreateMonitor(cmd.Context(), spec)
 			if err != nil {
 				return err
 			}
@@ -170,15 +216,20 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var spec queryclient.MonitorSpec
+			if err := json.Unmarshal(data, &spec); err != nil {
+				return fmt.Errorf("parsing monitor file: %w", err)
+			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPatch, fmt.Sprintf("/v1/monitors/%d", id), json.RawMessage(data))
+				return dryRun(cmd, app, "MonitorsService.UpdateMonitor", map[string]any{"id": id, "spec": spec})
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
-			mon, err := client.UpdateMonitor(cmd.Context(), id, json.RawMessage(data))
+			mon, err := client.UpdateMonitor(cmd.Context(), id, spec)
 			if err != nil {
 				return err
 			}
@@ -205,7 +256,7 @@ func newMonitorsDeleteCmd(app *App) *cobra.Command {
 				return err
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodDelete, fmt.Sprintf("/v1/monitors/%d", id), nil)
+				return dryRun(cmd, app, "MonitorsService.DeleteMonitor", map[string]any{"id": id})
 			}
 			if err := requireConfirmation(yes, fmt.Sprintf("monitor %d", id)); err != nil {
 				return err
@@ -214,6 +265,7 @@ func newMonitorsDeleteCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			if err := client.DeleteMonitor(cmd.Context(), id); err != nil {
 				return err
@@ -250,13 +302,14 @@ func newMonitorsMuteCmd(app *App) *cobra.Command {
 				return err
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPost, fmt.Sprintf("/v1/monitors/%d/mute", id), map[string]int{"durationSec": durationSec})
+				return dryRun(cmd, app, "MonitorsService.MuteMonitor", map[string]any{"id": id, "durationSec": durationSec})
 			}
 
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			if err := client.MuteMonitor(cmd.Context(), id, durationSec); err != nil {
 				return err
@@ -282,12 +335,13 @@ func newMonitorsUnmuteCmd(app *App) *cobra.Command {
 				return err
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPost, fmt.Sprintf("/v1/monitors/%d/unmute", id), nil)
+				return dryRun(cmd, app, "MonitorsService.UnmuteMonitor", map[string]any{"id": id})
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			if err := client.UnmuteMonitor(cmd.Context(), id); err != nil {
 				return err
@@ -311,12 +365,13 @@ func newMonitorsAckCmd(app *App) *cobra.Command {
 				return err
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPost, fmt.Sprintf("/v1/monitors/%d/ack", id), nil)
+				return dryRun(cmd, app, "MonitorsService.AckMonitor", map[string]any{"id": id})
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			if err := client.AckMonitor(cmd.Context(), id); err != nil {
 				return err
@@ -340,12 +395,13 @@ func newMonitorsTestCmd(app *App) *cobra.Command {
 				return err
 			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPost, fmt.Sprintf("/v1/monitors/%d/test", id), nil)
+				return dryRun(cmd, app, "MonitorsService.TestMonitor", map[string]any{"id": id})
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			result, err := client.TestMonitor(cmd.Context(), id)
 			if err != nil {
@@ -361,9 +417,12 @@ func newMonitorsTestCmd(app *App) *cobra.Command {
 func newMonitorEventsCmd(app *App) *cobra.Command {
 	var limit int
 	cmd := &cobra.Command{Use: "events <id>", Short: "List recent events for a monitor", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		params := url.Values{"limit": {strconv.Itoa(limit)}}
+		id, err := parsePositiveID(args[0])
+		if err != nil {
+			return err
+		}
 		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
-			return client.GetJSON(cmd.Context(), "/v1/monitors/"+url.PathEscape(args[0])+"/events", params)
+			return client.ListMonitorEvents(cmd.Context(), id, limit)
 		})
 	}}
 	cmd.Flags().IntVar(&limit, "limit", 20, "max events")
@@ -373,13 +432,16 @@ func newMonitorEventsCmd(app *App) *cobra.Command {
 func newMonitorWindowCmd(app *App, use, short, suffix string) *cobra.Command {
 	var window string
 	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := parsePositiveID(args[0])
+		if err != nil {
+			return err
+		}
 		duration, err := time.ParseDuration(window)
 		if err != nil || duration <= 0 {
 			return fmt.Errorf("invalid --window %q: use a positive Go duration such as 30m or 24h", window)
 		}
-		params := url.Values{"windowMs": {strconv.FormatInt(duration.Milliseconds(), 10)}}
 		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
-			return client.GetJSON(cmd.Context(), "/v1/monitors/"+url.PathEscape(args[0])+"/"+suffix, params)
+			return client.MonitorWindow(cmd.Context(), suffix, id, duration.Milliseconds())
 		})
 	}}
 	cmd.Flags().StringVar(&window, "window", "24h", "lookback duration")
@@ -390,16 +452,16 @@ func newMonitorActivityCmd(app *App) *cobra.Command {
 	var since string
 	var limit int
 	cmd := &cobra.Command{Use: "activity", Short: "List recent activity across all monitors", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		params := url.Values{"limit": {strconv.Itoa(limit)}}
+		var sinceMs int64
 		if since != "" {
-			sinceMs, err := clitime.Parse(since, time.Now())
+			var err error
+			sinceMs, err = clitime.Parse(since, time.Now())
 			if err != nil {
 				return fmt.Errorf("invalid --since: %w", err)
 			}
-			params.Set("since", strconv.FormatInt(sinceMs, 10))
 		}
 		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
-			return client.GetJSON(cmd.Context(), "/v1/monitors/activity", params)
+			return client.MonitorActivity(cmd.Context(), sinceMs, limit)
 		})
 	}}
 	cmd.Flags().StringVar(&since, "since", "24h", "activity lookback (relative time, ISO8601, or epoch-ms)")

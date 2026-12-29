@@ -15,7 +15,7 @@ func newMetricsCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "metrics",
 		Short: "List, query, and inspect metrics",
-		Long:  "Query the metrics API — list names, run timeseries queries, list tags.",
+		Long:  "List metric names, run timeseries queries, and list tags.",
 	}
 	cmd.AddCommand(
 		newMetricsListCmd(app),
@@ -38,6 +38,7 @@ func newMetricsListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 
 			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
@@ -79,6 +80,7 @@ func newMetricsQueryCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 
 			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
@@ -152,6 +154,7 @@ func newMetricsTagsCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 
 			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
@@ -184,12 +187,57 @@ func newMetricsTagsCmd(app *App) *cobra.Command {
 func newMetricsQueryFileCmd(app *App) *cobra.Command {
 	var file string
 	cmd := &cobra.Command{Use: "query-file", Short: "Execute a multi-query metrics request from JSON", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		body, err := readJSONInput(cmd, file)
-		if err != nil {
+		var rawReq struct {
+			StartMs int64  `json:"startMs"`
+			EndMs   int64  `json:"endMs"`
+			Step    string `json:"step,omitempty"`
+			Queries []struct {
+				ID          string `json:"id"`
+				Aggregation string `json:"aggregation"`
+				MetricName  string `json:"metricName"`
+				Where       []struct {
+					Key      string `json:"key"`
+					Operator string `json:"operator"`
+					Value    any    `json:"value"`
+				} `json:"where,omitempty"`
+				GroupBy []string `json:"groupBy,omitempty"`
+			} `json:"queries"`
+		}
+		if err := readJSONInto(cmd, file, &rawReq); err != nil {
 			return err
 		}
+		queries := make([]queryclient.MetricQuery, len(rawReq.Queries))
+		for i, q := range rawReq.Queries {
+			where := make([]queryclient.MetricFilter, len(q.Where))
+			for j, w := range q.Where {
+				var vals []string
+				switch v := w.Value.(type) {
+				case string:
+					vals = []string{v}
+				case []any:
+					for _, item := range v {
+						if s, ok := item.(string); ok {
+							vals = append(vals, s)
+						} else {
+							return fmt.Errorf("metric filter %q values must be strings", w.Key)
+						}
+					}
+				case nil:
+					return fmt.Errorf("metric filter %q value must be a string or list of strings", w.Key)
+				default:
+					return fmt.Errorf("metric filter %q value must be a string or list of strings", w.Key)
+				}
+				where[j] = queryclient.MetricFilter{Key: w.Key, Operator: w.Operator, Values: vals}
+			}
+			queries[i] = queryclient.MetricQuery{
+				ID: q.ID, Aggregation: q.Aggregation, MetricName: q.MetricName, Where: where, GroupBy: q.GroupBy,
+			}
+		}
+		req := queryclient.MetricsQueryRequest{
+			StartMs: rawReq.StartMs, EndMs: rawReq.EndMs, Step: rawReq.Step, Queries: queries,
+		}
 		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
-			return client.PostJSON(cmd.Context(), "/v1/metrics/explorer/query", body)
+			return client.QueryMetrics(cmd.Context(), req)
 		})
 	}}
 	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON query file, or - for stdin (required)")

@@ -1,6 +1,4 @@
-// Package dsl implements a Datadog-style query DSL parser for the optikk CLI.
-// It is a faithful Go port of the TypeScript tokenizer and parser used by the
-// web UI (web/src/shared/search/dsl/).
+// Package dsl parses optikk's query filter DSL (mirrored from web/src/shared/search/dsl/).
 package dsl
 
 import "strings"
@@ -9,7 +7,6 @@ var literalEscapes = strings.NewReplacer("\\\\", "\\", "\\\"", "\"", "\\ ", " ",
 
 func unescapeLiteral(s string) string { return literalEscapes.Replace(s) }
 
-// TokenKind classifies a DSL token.
 type TokenKind string
 
 const (
@@ -18,19 +15,16 @@ const (
 	TokenKV     TokenKind = "kv"
 )
 
-// Token is a single parsed element from a DSL input string.
 type Token struct {
 	Invalid bool
 	Kind    TokenKind
 	Offset  int
 	Length  int
 	Raw     string
-	Key     string // populated for KV tokens
-	Value   string // populated for KV and Quoted tokens
+	Key     string
+	Value   string
 }
 
-// Tokenize splits a DSL input string into tokens. This is a 1:1 Go port of
-// web/src/shared/search/dsl/tokenizeDsl.ts.
 func Tokenize(input string) []Token {
 	var out []Token
 	i := 0

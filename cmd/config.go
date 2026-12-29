@@ -10,6 +10,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const configKeys = "grpc_addr, tenant_id"
+
 func newConfigCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "config",
@@ -29,9 +31,6 @@ func newConfigCmd(app *App) *cobra.Command {
 	)
 	return cmd
 }
-
-// configKeys are the settable fields on a context, named as they appear on disk.
-const configKeys = "api_url, tenant_id"
 
 func newConfigCurrentContextCmd() *cobra.Command {
 	return &cobra.Command{
@@ -55,7 +54,7 @@ func newConfigSetCmd() *cobra.Command {
 		Use:     "set <key> <value>",
 		Short:   "Set one field on a context (" + configKeys + ")",
 		Args:    cobra.ExactArgs(2),
-		Example: "  optikk config set api_url https://api.optikk.in\n  optikk config set tenant_id 42",
+		Example: "  optikk config set grpc_addr grpc.optikk.in:443\n  optikk config set tenant_id 42",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := targetContext(context)
 			if err != nil {
@@ -111,7 +110,6 @@ func newConfigDeleteContextCmd() *cobra.Command {
 	}
 }
 
-// targetContext returns the named context, or the active one when unnamed.
 func targetContext(name string) (string, error) {
 	if name != "" {
 		return name, nil
@@ -125,18 +123,16 @@ func newConfigInitCmd() *cobra.Command {
 		Short: "Initialize a new CLI context interactively",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			in := bufio.NewReader(cmd.InOrStdin())
-			apiURL, err := promptIfEmpty(cmd, in, "API URL ["+endpoint.APIURL+"]", "")
+			addr, err := promptIfEmpty(cmd, in, "gRPC address ["+endpoint.GRPCAddr+"]", "")
 			if err != nil {
 				return err
 			}
-			if apiURL == "" {
-				apiURL = endpoint.APIURL
+			if addr == "" {
+				addr = endpoint.GRPCAddr
 			}
-			// Reject an unusable URL now, not on the next command.
-			if apiURL, err = endpoint.Resolve(apiURL, ""); err != nil {
+			if addr, err = endpoint.Resolve(addr, ""); err != nil {
 				return err
 			}
-
 			name, err := promptIfEmpty(cmd, in, "Context name [default]", "")
 			if err != nil {
 				return err
@@ -144,8 +140,7 @@ func newConfigInitCmd() *cobra.Command {
 			if name == "" {
 				name = "default"
 			}
-
-			if err := apiclient.SetContext(name, apiURL, 0); err != nil {
+			if err := apiclient.SetContext(name, addr, 0); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Context %q saved. Run `optikk login` to authenticate.\n", name)
@@ -154,11 +149,10 @@ func newConfigInitCmd() *cobra.Command {
 	}
 }
 
-// configShowDoc is the machine-readable active-context report.
 type configShowDoc struct {
 	Context       string `json:"context,omitempty"`
-	APIURL        string `json:"api_url"`
-	APIURLError   string `json:"api_url_error,omitempty"`
+	GRPCAddr      string `json:"grpc_addr"`
+	GRPCAddrError string `json:"grpc_addr_error,omitempty"`
 	TenantID      int64  `json:"tenant_id"`
 	Authenticated bool   `json:"authenticated"`
 }
@@ -175,20 +169,18 @@ func newConfigShowCmd(app *App) *cobra.Command {
 			}
 			name, _ := apiclient.CurrentContextName()
 			doc := configShowDoc{Context: name, TenantID: ctx.TenantID, Authenticated: hasSession(ctx)}
-			// Report the effective API, but never fail: `config show` has to stay
-			// usable precisely when the stored URL is the thing that is wrong.
-			if apiBase, err := app.API(); err != nil {
-				doc.APIURL = ctx.APIURL
-				doc.APIURLError = firstLine(err)
+			if target, err := app.API(); err != nil {
+				doc.GRPCAddr = ctx.GRPCAddr
+				doc.GRPCAddrError = firstLine(err)
 			} else {
-				doc.APIURL = apiBase
+				doc.GRPCAddr = target
 			}
 			return writeResult(cmd, app, doc, func(w io.Writer) {
-				apiLine := doc.APIURL
-				if doc.APIURLError != "" {
-					apiLine = fmt.Sprintf("%s (unusable — %s)", doc.APIURL, doc.APIURLError)
+				addrLine := doc.GRPCAddr
+				if doc.GRPCAddrError != "" {
+					addrLine = fmt.Sprintf("%s (unusable — %s)", doc.GRPCAddr, doc.GRPCAddrError)
 				}
-				_, _ = fmt.Fprintf(w, "api_url:       %s\n", apiLine)
+				_, _ = fmt.Fprintf(w, "grpc_addr:     %s\n", addrLine)
 				_, _ = fmt.Fprintf(w, "tenant_id:     %d\n", doc.TenantID)
 				_, _ = fmt.Fprintf(w, "authenticated: %t\n", doc.Authenticated)
 			})
@@ -209,10 +201,10 @@ func newConfigGetContextsCmd() *cobra.Command {
 			}
 			w := cmd.OutOrStdout()
 			if len(names) == 0 {
-				_, err := fmt.Fprintln(w, "no contexts yet; create one with: optikk config set-context <name> --api-url <url>")
+				_, err := fmt.Fprintln(w, "no contexts yet; create one with: optikk config set-context <name> --grpc-addr <host:port>")
 				return err
 			}
-			if _, err := fmt.Fprintf(w, "%-2s %-12s %-28s %-8s %s\n", "", "NAME", "API_URL", "TENANT_ID", "AUTH"); err != nil {
+			if _, err := fmt.Fprintf(w, "%-2s %-12s %-28s %-8s %s\n", "", "NAME", "GRPC_ADDR", "TENANT_ID", "AUTH"); err != nil {
 				return err
 			}
 			for _, name := range names {
@@ -221,7 +213,7 @@ func newConfigGetContextsCmd() *cobra.Command {
 					marker = "*"
 				}
 				c := contexts[name]
-				if _, err := fmt.Fprintf(w, "%-2s %-12s %-28s %-8d %t\n", marker, name, c.APIURL, c.TenantID, hasSession(c)); err != nil {
+				if _, err := fmt.Fprintf(w, "%-2s %-12s %-28s %-8d %t\n", marker, name, c.GRPCAddr, c.TenantID, hasSession(c)); err != nil {
 					return err
 				}
 			}
@@ -231,22 +223,22 @@ func newConfigGetContextsCmd() *cobra.Command {
 }
 
 func newConfigSetContextCmd() *cobra.Command {
-	var apiURL string
+	var grpcAddr string
 	var tenantID int64
 	cmd := &cobra.Command{
 		Use:   "set-context <name>",
 		Short: "Create or update a context",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := apiclient.SetContext(args[0], apiURL, tenantID); err != nil {
+			if err := apiclient.SetContext(args[0], grpcAddr, tenantID); err != nil {
 				return err
 			}
 			_, err := fmt.Fprintf(cmd.OutOrStdout(), "context %q saved. Switch with: optikk config use-context %s\n", args[0], args[0])
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&apiURL, "api-url", "", "query API base URL for this context")
-	cmd.Flags().Int64Var(&tenantID, "tenant-id", 0, "default tenant for X-Tenant-Id in this context")
+	cmd.Flags().StringVar(&grpcAddr, "grpc-addr", "", "query gRPC TLS address for this context")
+	cmd.Flags().Int64Var(&tenantID, "tenant-id", 0, "default tenant for x-tenant-id in this context")
 	return cmd
 }
 

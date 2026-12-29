@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/optikklabs/optikk/internal/clitime"
@@ -15,7 +14,7 @@ func newServicesCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "services",
 		Short: "Inspect the service fleet and dependency topology",
-		Long:  "Query the services API — RED metrics, dependency topology, and error groups.",
+		Long:  "Inspect RED metrics, dependency topology, and error groups.",
 	}
 	cmd.AddCommand(
 		newServicesListCmd(app),
@@ -47,6 +46,7 @@ func newServicesListCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
 			if err != nil {
@@ -84,6 +84,7 @@ func newServicesTopologyCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
 			if err != nil {
@@ -113,6 +114,7 @@ func newServicesErrorsCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			out := resolveOutput(cmd, app)
 			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
 			if err != nil {
@@ -148,7 +150,6 @@ func newServicesErrorsCmd(app *App) *cobra.Command {
 
 func newServicesSummaryCmd(app *App) *cobra.Command {
 	var from, to, service string
-	var compare bool
 	cmd := &cobra.Command{
 		Use:     "summary",
 		Short:   "Show the RED summary for one service",
@@ -157,21 +158,12 @@ func newServicesSummaryCmd(app *App) *cobra.Command {
 			if service == "" {
 				return fmt.Errorf("--service is required")
 			}
-			client, err := resolveClient(cmd, app)
+			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 			if err != nil {
 				return err
 			}
-			out := resolveOutput(cmd, app)
-			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
-			if err != nil {
-				return err
-			}
-			params := queryclient.RangeParams(startMs, endMs)
-			params.Add("services", service)
-			if compare {
-				params.Set("compareTo", "previous_period")
-			}
-			resp, err := client.GetJSON(cmd.Context(), "/v1/services/red/summary", params)
+			defer func() { _ = client.Close() }()
+			resp, err := client.ServiceSeries(cmd.Context(), "summary", startMs, endMs, []string{service})
 			if err != nil {
 				return err
 			}
@@ -180,40 +172,27 @@ func newServicesSummaryCmd(app *App) *cobra.Command {
 	}
 	addRangeFlags(cmd, &from, &to)
 	cmd.Flags().StringVar(&service, "service", "", "service name (required)")
-	cmd.Flags().BoolVar(&compare, "compare", false, "include the previous-period comparison")
 	return cmd
 }
 
 func newServicesTopEndpointsCmd(app *App) *cobra.Command {
 	var from, to, service, cursor string
 	var limit int
-	var compare bool
 	cmd := &cobra.Command{
 		Use:     "top-endpoints",
 		Short:   "Show the busiest endpoints across the fleet or one service",
 		Example: `  optikk services top-endpoints --service api --from 1h`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := resolveClient(cmd, app)
+			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 			if err != nil {
 				return err
 			}
-			out := resolveOutput(cmd, app)
-			startMs, endMs, err := clitime.ParseRange(from, to, time.Now())
-			if err != nil {
-				return err
-			}
-			params := queryclient.RangeParams(startMs, endMs)
-			params.Set("limit", fmt.Sprintf("%d", limit))
+			defer func() { _ = client.Close() }()
+			var services []string
 			if service != "" {
-				params.Add("services", service)
+				services = []string{service}
 			}
-			if cursor != "" {
-				params.Set("cursor", cursor)
-			}
-			if compare {
-				params.Set("compareTo", "previous_period")
-			}
-			resp, err := client.GetJSON(cmd.Context(), "/v1/services/red/top-endpoints", params)
+			resp, err := client.ServicePage(cmd.Context(), "top-endpoints", startMs, endMs, services, limit, cursor)
 			if err != nil {
 				return err
 			}
@@ -224,39 +203,28 @@ func newServicesTopEndpointsCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&service, "service", "", "filter to one service")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "pagination cursor")
 	cmd.Flags().IntVar(&limit, "limit", 50, "max results")
-	cmd.Flags().BoolVar(&compare, "compare", false, "include the previous-period comparison")
 	return cmd
 }
 
 func newServiceFleetOverviewCmd(app *App) *cobra.Command {
 	var from, to string
-	var services []string
-	var compare bool
 	cmd := &cobra.Command{Use: "fleet-overview", Short: "Show fleet RED totals and service rows", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		for _, service := range services {
-			params.Add("services", service)
-		}
-		if compare {
-			params.Set("compareTo", "previous_period")
-		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/services/red/fleet-overview", params)
+		defer func() { _ = client.Close() }()
+		rows, err := client.ListFleetServices(cmd.Context(), startMs, endMs)
 		if err != nil {
 			return err
 		}
-		return out.WriteDocument(result)
+		return out.WriteDocument(map[string]any{"services": rows})
 	}}
 	addRangeFlags(cmd, &from, &to)
-	cmd.Flags().StringSliceVar(&services, "services", nil, "services to include")
-	cmd.Flags().BoolVar(&compare, "compare", false, "include the previous-period comparison")
 	return cmd
 }
 
-func newServiceSeriesCmd(app *App, use, short, suffix string, withLimit bool) *cobra.Command {
+func newServiceSeriesCmd(app *App, use, short, kind string, withLimit bool) *cobra.Command {
 	var from, to string
 	var services []string
 	var limit int
@@ -265,14 +233,15 @@ func newServiceSeriesCmd(app *App, use, short, suffix string, withLimit bool) *c
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		for _, service := range services {
-			params.Add("services", service)
-		}
+		defer func() { _ = client.Close() }()
+		var (
+			result any
+		)
 		if withLimit {
-			params.Set("limit", strconv.Itoa(limit))
+			result, err = client.ServicePage(cmd.Context(), kind, startMs, endMs, services, limit, "")
+		} else {
+			result, err = client.ServiceSeries(cmd.Context(), kind, startMs, endMs, services)
 		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/services/red/"+suffix, params)
 		if err != nil {
 			return err
 		}
@@ -289,24 +258,17 @@ func newServiceSeriesCmd(app *App, use, short, suffix string, withLimit bool) *c
 func newServiceTopDBQueriesCmd(app *App) *cobra.Command {
 	var from, to, service, cursor string
 	var limit int
-	var compare bool
 	cmd := &cobra.Command{Use: "top-db-queries", Short: "Show the busiest database queries", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		params.Set("limit", strconv.Itoa(limit))
+		defer func() { _ = client.Close() }()
+		var services []string
 		if service != "" {
-			params.Add("services", service)
+			services = []string{service}
 		}
-		if cursor != "" {
-			params.Set("cursor", cursor)
-		}
-		if compare {
-			params.Set("compareTo", "previous_period")
-		}
-		result, err := client.GetJSON(cmd.Context(), "/v1/services/red/top-db-queries", params)
+		result, err := client.ServicePage(cmd.Context(), "top-db-queries", startMs, endMs, services, limit, cursor)
 		if err != nil {
 			return err
 		}
@@ -316,7 +278,6 @@ func newServiceTopDBQueriesCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&service, "service", "", "service filter")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "pagination cursor")
 	cmd.Flags().IntVar(&limit, "limit", 50, "max results")
-	cmd.Flags().BoolVar(&compare, "compare", false, "include the previous-period comparison")
 	return cmd
 }
 
@@ -327,10 +288,8 @@ func newServiceOperationBaselineCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := queryclient.RangeParams(startMs, endMs)
-		params.Set("service", service)
-		params.Set("operation", operation)
-		result, err := client.GetJSON(cmd.Context(), "/v1/services/red/operation-baseline", params)
+		defer func() { _ = client.Close() }()
+		result, err := client.GetOperationBaseline(cmd.Context(), startMs, endMs, service, operation)
 		if err != nil {
 			return err
 		}

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-
 	"os"
 	"strconv"
 
@@ -14,10 +13,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// readJSONInput reads one JSON document from a file, or stdin when file is
-// "-". Decoding before the request catches malformed payloads locally and
-// prevents accidentally accepting a second trailing document.
-func readJSONInput(cmd *cobra.Command, file string) (any, error) {
+func readJSONInto(cmd *cobra.Command, file string, out any) error {
 	var (
 		r       io.Reader
 		closeFn func() error
@@ -27,7 +23,7 @@ func readJSONInput(cmd *cobra.Command, file string) (any, error) {
 	} else {
 		f, err := os.Open(file)
 		if err != nil {
-			return nil, fmt.Errorf("open JSON input: %w", err)
+			return fmt.Errorf("open JSON input: %w", err)
 		}
 		r, closeFn = f, f.Close
 	}
@@ -36,19 +32,17 @@ func readJSONInput(cmd *cobra.Command, file string) (any, error) {
 	}
 
 	dec := json.NewDecoder(r)
-	dec.UseNumber()
-	var value any
-	if err := dec.Decode(&value); err != nil {
-		return nil, fmt.Errorf("decode JSON input: %w", err)
+	if err := dec.Decode(out); err != nil {
+		return fmt.Errorf("decode JSON input: %w", err)
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); err != io.EOF {
 		if err == nil {
-			return nil, fmt.Errorf("decode JSON input: expected one JSON document")
+			return fmt.Errorf("decode JSON input: expected one JSON document")
 		}
-		return nil, fmt.Errorf("decode JSON input: %w", err)
+		return fmt.Errorf("decode JSON input: %w", err)
 	}
-	return value, nil
+	return nil
 }
 
 func parsePositiveID(raw string) (int64, error) {
@@ -64,6 +58,7 @@ func writeJSONRequest(cmd *cobra.Command, app *App, request func(*queryclient.Cl
 	if err != nil {
 		return err
 	}
+	defer func() { _ = client.Close() }()
 	result, err := request(client)
 	if err != nil {
 		return err
@@ -78,20 +73,18 @@ func requireConfirmation(yes bool, noun string) error {
 	return clierr.New(clierr.Usage, "refusing to delete "+noun+" without confirmation", "re-run with --yes")
 }
 
-// dryRun prints the planned mutating request without issuing any network call.
-func dryRun(cmd *cobra.Command, app *App, method, path string, body any) error {
+func dryRun(cmd *cobra.Command, app *App, rpc string, body any) error {
 	doc := map[string]any{
 		"dry_run": true,
-		"method":  method,
-		"path":    path,
+		"rpc":     rpc,
 	}
 	if body != nil {
-		doc["body"] = body
+		doc["request"] = body
 	}
 	ow := resolveOutput(cmd, app)
 	if ow.Format == output.FormatJSON || ow.Format == output.FormatYAML {
 		return writeResult(cmd, app, doc, func(io.Writer) {})
 	}
-	_, err := fmt.Fprintf(cmd.ErrOrStderr(), "[dry-run] %s %s\n", method, path)
+	_, err := fmt.Fprintf(cmd.ErrOrStderr(), "[dry-run] %s\n", rpc)
 	return err
 }

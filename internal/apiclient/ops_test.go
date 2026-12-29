@@ -2,82 +2,142 @@ package apiclient
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"errors"
+	"net"
 	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+
+	authv1 "github.com/optikklabs/proto/gen/go/optikk/query/auth/v1"
+	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
 )
 
-func TestStartDeviceAuthUsesCamelCaseResponse(t *testing.T) {
+type fakeAuthServer struct {
+	authv1.UnimplementedAuthServiceServer
+	startDeviceFn   func(context.Context, *authv1.StartDeviceAuthRequest) (*authv1.DeviceCodeResponse, error)
+	watchDeviceFn   func(*authv1.WatchDeviceAuthRequest, grpc.ServerStreamingServer[authv1.WatchDeviceAuthResponse]) error
+	approveDeviceFn func(context.Context, *authv1.ApproveDeviceRequest) (*commonv1.OKResponse, error)
+	refreshCLIFn    func(context.Context, *authv1.RefreshCLITokenRequest) (*authv1.CLISession, error)
+}
+
+func (f *fakeAuthServer) StartDeviceAuth(ctx context.Context, req *authv1.StartDeviceAuthRequest) (*authv1.DeviceCodeResponse, error) {
+	return f.startDeviceFn(ctx, req)
+}
+
+func (f *fakeAuthServer) WatchDeviceAuth(req *authv1.WatchDeviceAuthRequest, stream grpc.ServerStreamingServer[authv1.WatchDeviceAuthResponse]) error {
+	return f.watchDeviceFn(req, stream)
+}
+
+func (f *fakeAuthServer) ApproveDevice(ctx context.Context, req *authv1.ApproveDeviceRequest) (*commonv1.OKResponse, error) {
+	return f.approveDeviceFn(ctx, req)
+}
+
+func (f *fakeAuthServer) RefreshCLIToken(ctx context.Context, req *authv1.RefreshCLITokenRequest) (*authv1.CLISession, error) {
+	return f.refreshCLIFn(ctx, req)
+}
+
+func startFakeAuthConn(t *testing.T, svc authv1.AuthServiceServer) *grpc.ClientConn {
+	t.Helper()
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer()
+	authv1.RegisterAuthServiceServer(srv, svc)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatalf("grpc.NewClient: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+func TestStartDeviceAuth(t *testing.T) {
 	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/auth/device/code" {
-			t.Errorf("request = %s %s", r.Method, r.URL.Path)
-		}
-		_, _ = w.Write([]byte(`{"success":true,"data":{"deviceCode":"device-secret","userCode":"ABCD-2345","verificationUri":"https://app.optikk.in/device","verificationUriComplete":"https://app.optikk.in/device?userCode=ABCD-2345","interval":3,"expiresIn":600}}`))
-	}))
-	t.Cleanup(server.Close)
-
-	result, err := New(server.URL).StartDeviceAuth(context.Background(), "dev-laptop")
+	conn := startFakeAuthConn(t, &fakeAuthServer{
+		startDeviceFn: func(_ context.Context, req *authv1.StartDeviceAuthRequest) (*authv1.DeviceCodeResponse, error) {
+			if req.DeviceName != "dev-laptop" {
+				t.Errorf("deviceName = %q, want dev-laptop", req.DeviceName)
+			}
+			return &authv1.DeviceCodeResponse{
+				DeviceCode:              "device-secret",
+				UserCode:                "ABCD-2345",
+				VerificationUri:         "https://app.optikk.in/device",
+				VerificationUriComplete: "https://app.optikk.in/device?userCode=ABCD-2345",
+				Interval:                3,
+				ExpiresIn:               600,
+			}, nil
+		},
+	})
+	result, err := NewWithConn("grpc.optikk.in:443", conn).StartDeviceAuth(context.Background(), "dev-laptop")
 	if err != nil {
 		t.Fatalf("StartDeviceAuth: %v", err)
 	}
-	if result.DeviceCode != "device-secret" || result.UserCode != "ABCD-2345" || result.VerificationURIComplete != "https://app.optikk.in/device?userCode=ABCD-2345" || result.ExpiresIn != 600 {
+	if result.DeviceCode != "device-secret" || result.UserCode != "ABCD-2345" || result.ExpiresIn != 600 {
 		t.Fatalf("result = %#v", result)
 	}
 }
 
-func TestStartDeviceAuthRejectsLegacySnakeCaseResponse(t *testing.T) {
+func TestApproveDevice(t *testing.T) {
 	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"success":true,"data":{"device_code":"device-secret","user_code":"ABCD-2345","interval":3,"expires_in":600}}`))
-	}))
-	t.Cleanup(server.Close)
-
-	if _, err := New(server.URL).StartDeviceAuth(context.Background(), "dev-laptop"); err == nil {
-		t.Fatal("StartDeviceAuth accepted a legacy snake_case response")
-	}
-}
-
-func TestDeviceRequestsUseCamelCase(t *testing.T) {
-	t.Parallel()
-
-	requests := make(chan map[string]string, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode body: %v", err)
-		}
-		requests <- body
-		if r.URL.Path == "/api/v1/auth/device/token" {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"success":false,"error":{"code":"VALIDATION","message":"authorization_pending"}}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"success":true,"data":{}}`))
-	}))
-	t.Cleanup(server.Close)
-
-	client := New(server.URL)
-	pollRes, err := client.PollDeviceToken(context.Background(), "device-secret")
-	if err != nil {
-		t.Fatalf("PollDeviceToken: %v", err)
-	}
-	if pollRes.Status != "authorization_pending" {
-		t.Fatalf("pollRes.Status = %q, want authorization_pending", pollRes.Status)
-	}
+	var gotUserCode string
+	conn := startFakeAuthConn(t, &fakeAuthServer{
+		approveDeviceFn: func(_ context.Context, req *authv1.ApproveDeviceRequest) (*commonv1.OKResponse, error) {
+			gotUserCode = req.UserCode
+			return &commonv1.OKResponse{Ok: true}, nil
+		},
+	})
+	client := NewWithConn("grpc.optikk.in:443", conn)
 	if err := client.ApproveDevice(context.Background(), "ABCD-2345"); err != nil {
 		t.Fatalf("ApproveDevice: %v", err)
 	}
+	if gotUserCode != "ABCD-2345" {
+		t.Errorf("got userCode=%q", gotUserCode)
+	}
+}
 
-	pollBody := <-requests
-	approveBody := <-requests
-	if pollBody["deviceCode"] != "device-secret" || len(pollBody) != 1 {
-		t.Errorf("poll body = %#v", pollBody)
-	}
-	if approveBody["userCode"] != "ABCD-2345" || len(approveBody) != 1 {
-		t.Errorf("approve body = %#v", approveBody)
-	}
+func TestWatchDeviceAuth(t *testing.T) {
+	t.Parallel()
+	t.Run("complete", func(t *testing.T) {
+		conn := startFakeAuthConn(t, &fakeAuthServer{
+			watchDeviceFn: func(_ *authv1.WatchDeviceAuthRequest, stream grpc.ServerStreamingServer[authv1.WatchDeviceAuthResponse]) error {
+				if err := stream.Send(&authv1.WatchDeviceAuthResponse{Status: authv1.DeviceAuthStatus_DEVICE_AUTH_STATUS_PENDING, Heartbeat: true}); err != nil {
+					return err
+				}
+				return stream.Send(&authv1.WatchDeviceAuthResponse{
+					Status: authv1.DeviceAuthStatus_DEVICE_AUTH_STATUS_COMPLETE,
+					Session: &authv1.CLISession{
+						AccessToken:  "at",
+						RefreshToken: "rt",
+						User:         &authv1.AuthUserSummary{Id: 1, Email: "a@b.c"},
+						Tenant:       &authv1.AuthTenantSummary{Id: 9, Name: "acme"},
+					},
+				})
+			},
+		})
+		sess, err := NewWithConn("grpc.optikk.in:443", conn).WatchDeviceAuth(context.Background(), "dev-code")
+		if err != nil {
+			t.Fatalf("WatchDeviceAuth: %v", err)
+		}
+		if sess.AccessToken != "at" || sess.RefreshToken != "rt" || sess.Tenant.ID != 9 {
+			t.Fatalf("unexpected session: %#v", sess)
+		}
+	})
+
+	t.Run("access denied", func(t *testing.T) {
+		conn := startFakeAuthConn(t, &fakeAuthServer{
+			watchDeviceFn: func(_ *authv1.WatchDeviceAuthRequest, stream grpc.ServerStreamingServer[authv1.WatchDeviceAuthResponse]) error {
+				return stream.Send(&authv1.WatchDeviceAuthResponse{Status: authv1.DeviceAuthStatus_DEVICE_AUTH_STATUS_ACCESS_DENIED})
+			},
+		})
+		_, err := NewWithConn("grpc.optikk.in:443", conn).WatchDeviceAuth(context.Background(), "dev-code")
+		if !errors.Is(err, ErrAccessDenied) {
+			t.Fatalf("want ErrAccessDenied, got %v", err)
+		}
+	})
 }

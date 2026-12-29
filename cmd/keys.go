@@ -26,7 +26,7 @@ func newKeysCmd(app *App) *cobra.Command {
 func newKeysEndpointsCmd(app *App) *cobra.Command {
 	return &cobra.Command{Use: "endpoints", Short: "Show tenant OTLP ingestion endpoints", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
-			return client.GetJSON(cmd.Context(), "/v1/tenants/current/ingestion-endpoints", nil)
+			return client.GetIngestionEndpoints(cmd.Context())
 		})
 	}}
 }
@@ -48,6 +48,7 @@ func newKeysRotateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			tenant, err := client.RotateAPIKey(cmd.Context())
 			if err != nil {
 				return err
@@ -78,6 +79,7 @@ func newKeysRevokeCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer func() { _ = client.Close() }()
 			if _, err := client.RevokeAPIKey(cmd.Context()); err != nil {
 				return err
 			}

@@ -2,18 +2,134 @@ package queryclient
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
+	"net"
 	"os"
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/types/known/structpb"
+
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+
+	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
+	dashboardsv1 "github.com/optikklabs/proto/gen/go/optikk/query/dashboards/v1"
+	errorsv1 "github.com/optikklabs/proto/gen/go/optikk/query/errors/v1"
+	ingestionv1 "github.com/optikklabs/proto/gen/go/optikk/query/ingestion/v1"
+	logsv1 "github.com/optikklabs/proto/gen/go/optikk/query/logs/v1"
+	monitorsv1 "github.com/optikklabs/proto/gen/go/optikk/query/monitors/v1"
+	tracesv1 "github.com/optikklabs/proto/gen/go/optikk/query/traces/v1"
 	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/internal/dsl"
 )
+
+type fakeErrorsServer struct {
+	errorsv1.UnimplementedErrorsServiceServer
+	queryFn func(context.Context, *errorsv1.QueryErrorGroupsRequest) (*errorsv1.QueryErrorGroupsResponse, error)
+}
+
+func (f *fakeErrorsServer) QueryErrorGroups(ctx context.Context, req *errorsv1.QueryErrorGroupsRequest) (*errorsv1.QueryErrorGroupsResponse, error) {
+	return f.queryFn(ctx, req)
+}
+
+type fakeIngestionServer struct {
+	ingestionv1.UnimplementedIngestionServiceServer
+}
+
+func (fakeIngestionServer) VerifyIngestion(context.Context, *commonv1.TimeRange) (*ingestionv1.SignalCounts, error) {
+	return &ingestionv1.SignalCounts{Logs: 5, Spans: 7, MetricDatapoints: 11}, nil
+}
+
+type fakeLogsServer struct {
+	logsv1.UnimplementedLogsServiceServer
+	byTraceFn func(context.Context, *logsv1.GetLogsByTraceRequest) (*logsv1.LogsListResponse, error)
+	tailFn    func(*logsv1.TailLogsRequest, grpc.ServerStreamingServer[logsv1.TailLogsEvent]) error
+}
+
+func (f *fakeLogsServer) GetLogsByTrace(ctx context.Context, req *logsv1.GetLogsByTraceRequest) (*logsv1.LogsListResponse, error) {
+	return f.byTraceFn(ctx, req)
+}
+
+func (f *fakeLogsServer) TailLogs(req *logsv1.TailLogsRequest, stream grpc.ServerStreamingServer[logsv1.TailLogsEvent]) error {
+	return f.tailFn(req, stream)
+}
+
+type fakeTracesServer struct {
+	tracesv1.UnimplementedTracesServiceServer
+	queryFn func(context.Context, *tracesv1.QueryTracesRequest) (*tracesv1.QueryTracesResponse, error)
+	tailFn  func(*tracesv1.TailTracesRequest, grpc.ServerStreamingServer[tracesv1.TailTracesEvent]) error
+}
+
+func (f *fakeTracesServer) QueryTraces(ctx context.Context, req *tracesv1.QueryTracesRequest) (*tracesv1.QueryTracesResponse, error) {
+	return f.queryFn(ctx, req)
+}
+
+func (f *fakeTracesServer) TailTraces(req *tracesv1.TailTracesRequest, stream grpc.ServerStreamingServer[tracesv1.TailTracesEvent]) error {
+	return f.tailFn(req, stream)
+}
+
+type fakeDashboardsServer struct {
+	dashboardsv1.UnimplementedDashboardsServiceServer
+	listFn   func(context.Context, *dashboardsv1.ListPagesRequest) (*dashboardsv1.ListPagesResponse, error)
+	getFn    func(context.Context, *dashboardsv1.GetPageRequest) (*dashboardsv1.DashboardPageDetail, error)
+	createFn func(context.Context, *dashboardsv1.CreatePageRequest) (*dashboardsv1.DashboardPage, error)
+	updateFn func(context.Context, *dashboardsv1.UpdatePageRequest) (*dashboardsv1.DashboardPage, error)
+}
+
+func (f *fakeDashboardsServer) ListPages(ctx context.Context, req *dashboardsv1.ListPagesRequest) (*dashboardsv1.ListPagesResponse, error) {
+	return f.listFn(ctx, req)
+}
+func (f *fakeDashboardsServer) GetPage(ctx context.Context, req *dashboardsv1.GetPageRequest) (*dashboardsv1.DashboardPageDetail, error) {
+	return f.getFn(ctx, req)
+}
+func (f *fakeDashboardsServer) CreatePage(ctx context.Context, req *dashboardsv1.CreatePageRequest) (*dashboardsv1.DashboardPage, error) {
+	return f.createFn(ctx, req)
+}
+func (f *fakeDashboardsServer) UpdatePage(ctx context.Context, req *dashboardsv1.UpdatePageRequest) (*dashboardsv1.DashboardPage, error) {
+	return f.updateFn(ctx, req)
+}
+
+type fakeMonitorsServer struct {
+	monitorsv1.UnimplementedMonitorsServiceServer
+	listFn  func(context.Context, *monitorsv1.ListMonitorsRequest) (*monitorsv1.ListMonitorsResponse, error)
+	muteFn  func(context.Context, *monitorsv1.MuteMonitorRequest) (*commonv1.OKResponse, error)
+	watchFn func(*monitorsv1.WatchMonitorEventsRequest, grpc.ServerStreamingServer[monitorsv1.WatchMonitorEventsResponse]) error
+}
+
+func (f *fakeMonitorsServer) ListMonitors(ctx context.Context, req *monitorsv1.ListMonitorsRequest) (*monitorsv1.ListMonitorsResponse, error) {
+	return f.listFn(ctx, req)
+}
+func (f *fakeMonitorsServer) MuteMonitor(ctx context.Context, req *monitorsv1.MuteMonitorRequest) (*commonv1.OKResponse, error) {
+	return f.muteFn(ctx, req)
+}
+func (f *fakeMonitorsServer) WatchMonitorEvents(req *monitorsv1.WatchMonitorEventsRequest, stream grpc.ServerStreamingServer[monitorsv1.WatchMonitorEventsResponse]) error {
+	return f.watchFn(req, stream)
+}
+
+func newTestClient(t *testing.T, register func(*grpc.Server)) *Client {
+	t.Helper()
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer()
+	register(srv)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatalf("grpc.NewClient: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return NewWithConn("grpc.optikk.in:443", conn, "tok", 1)
+}
 
 func kindOf(t *testing.T, err error) clierr.Kind {
 	t.Helper()
@@ -24,88 +140,61 @@ func kindOf(t *testing.T, err error) clierr.Kind {
 	return e.Kind
 }
 
-func TestDoClassifiesAuthFailure(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"success":false,"error":{"code":"UNAUTHORIZED","message":"token expired"}}`))
-	}))
-	defer ts.Close()
-
-	err := New(ts.URL, "tok", 0).do(context.Background(), "GET", "/v1/x", nil, nil)
+func TestErrorClassification(t *testing.T) {
+	c := newTestClient(t, func(s *grpc.Server) {
+		errorsv1.RegisterErrorsServiceServer(s, &fakeErrorsServer{
+			queryFn: func(context.Context, *errorsv1.QueryErrorGroupsRequest) (*errorsv1.QueryErrorGroupsResponse, error) {
+				return nil, status.Error(codes.Unauthenticated, "token expired")
+			},
+		})
+	})
+	_, err := c.ListErrorGroups(context.Background(), 1, 2, "", 10, "")
 	if kindOf(t, err) != clierr.Auth {
-		t.Errorf("401 should classify as Auth, got %v", err)
+		t.Fatalf("want Auth, got %v", err)
 	}
-}
 
-func TestDoClassifiesAPIFailure(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"success":false,"error":{"code":"QUERY_TIMEOUT","message":"too slow"}}`))
-	}))
-	defer ts.Close()
-
-	err := New(ts.URL, "tok", 0).do(context.Background(), "GET", "/v1/x", nil, nil)
+	c2 := newTestClient(t, func(s *grpc.Server) {
+		errorsv1.RegisterErrorsServiceServer(s, &fakeErrorsServer{
+			queryFn: func(context.Context, *errorsv1.QueryErrorGroupsRequest) (*errorsv1.QueryErrorGroupsResponse, error) {
+				st, _ := status.New(codes.Internal, "too slow").WithDetails(&errdetails.ErrorInfo{Reason: "QUERY_TIMEOUT"})
+				return nil, st.Err()
+			},
+		})
+	})
+	_, err = c2.ListErrorGroups(context.Background(), 1, 2, "", 10, "")
 	var e *clierr.Error
 	if !errors.As(err, &e) || e.Kind != clierr.API || e.APICode != "QUERY_TIMEOUT" {
-		t.Errorf("500 should classify as API with the server code, got %v", err)
+		t.Fatalf("want API/QUERY_TIMEOUT, got %v", err)
 	}
 }
 
-func TestDoClassifiesNetworkFailure(t *testing.T) {
-	// A closed server guarantees connection refused.
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	ts.Close()
+func TestErrorGroupsAndVerify(t *testing.T) {
+	var gotReq *errorsv1.QueryErrorGroupsRequest
+	c := newTestClient(t, func(s *grpc.Server) {
+		errorsv1.RegisterErrorsServiceServer(s, &fakeErrorsServer{
+			queryFn: func(_ context.Context, req *errorsv1.QueryErrorGroupsRequest) (*errorsv1.QueryErrorGroupsResponse, error) {
+				gotReq = req
+				return &errorsv1.QueryErrorGroupsResponse{
+					Results:  []*errorsv1.ErrorGroup{{GroupId: "g1", SampleTraceId: "t1"}},
+					PageInfo: &commonv1.PageInfo{HasMore: false},
+				}, nil
+			},
+		})
+		ingestionv1.RegisterIngestionServiceServer(s, fakeIngestionServer{})
+	})
 
-	err := New(ts.URL, "tok", 0).do(context.Background(), "GET", "/v1/x", nil, nil)
-	if kindOf(t, err) != clierr.Network {
-		t.Errorf("dial failure should classify as Network, got %v", err)
-	}
-}
-
-func TestErrorGroupPaths(t *testing.T) {
-	var gotPath, gotMethod string
-	var gotBody map[string]any
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotMethod = r.URL.Path, r.Method
-		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
-			t.Errorf("decode body: %v", err)
-		}
-		_, _ = w.Write([]byte(`{"success":true,"data":{"results":[{"groupId":"g1","sampleTraceId":"t1"}],"pageInfo":{"hasMore":false}}}`))
-	}))
-	defer ts.Close()
-
-	resp, err := New(ts.URL, "tok", 0).ListErrorGroups(context.Background(), 1000, 2000, "checkout svc", 50, "")
+	resp, err := c.ListErrorGroups(context.Background(), 1000, 2000, "checkout svc", 50, "")
 	if err != nil {
 		t.Fatalf("ListErrorGroups: %v", err)
 	}
-	if gotPath != "/api/v1/errors/groups/query" {
-		t.Errorf("path = %q", gotPath)
-	}
-	if gotMethod != http.MethodPost {
-		t.Errorf("method = %q", gotMethod)
-	}
-	if gotBody["startMs"] != float64(1000) || gotBody["limit"] != float64(50) {
-		t.Errorf("body = %#v", gotBody)
-	}
-	services, ok := gotBody["services"].([]any)
-	if !ok || len(services) != 1 || services[0] != "checkout svc" {
-		t.Errorf("services = %#v", gotBody["services"])
+	if gotReq.Filters.StartMs != 1000 || gotReq.Limit != 50 || strings.Join(gotReq.Filters.Services, ",") != "checkout svc" {
+		t.Errorf("req = %+v", gotReq)
 	}
 	if len(resp.Results) != 1 || resp.Results[0].SampleTraceID != "t1" {
-		t.Errorf("decode = %+v, want one group with sample_trace_id t1", resp)
+		t.Errorf("resp = %+v", resp)
 	}
-}
 
-func TestVerifyDecodesTotals(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/ingestion/verify" {
-			t.Errorf("path = %q", r.URL.Path)
-		}
-		_, _ = w.Write([]byte(`{"success":true,"data":{"logs":5,"spans":7,"metricDatapoints":11}}`))
-	}))
-	defer ts.Close()
-
-	totals, err := New(ts.URL, "tok", 0).Verify(context.Background(), 0, 1)
+	totals, err := c.Verify(context.Background(), 0, 1)
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
@@ -114,145 +203,164 @@ func TestVerifyDecodesTotals(t *testing.T) {
 	}
 }
 
-func TestLogsByTracePath(t *testing.T) {
-	var gotPath, gotQuery string
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
-		_, _ = w.Write([]byte(`{"success":true,"data":{"items":[{"id":"1","body":"hello"}]}}`))
-	}))
-	defer ts.Close()
-
-	logs, err := New(ts.URL, "tok", 0).LogsByTrace(context.Background(), "abc123", 1000, 2000, 100)
-	if err != nil {
-		t.Fatalf("LogsByTrace: %v", err)
-	}
-	if gotPath != "/api/v1/logs/trace/abc123" || gotQuery != "startMs=1000&endMs=2000&limit=100" {
-		t.Errorf("path=%q query=%q", gotPath, gotQuery)
-	}
-	if len(logs) != 1 || logs[0].Body != "hello" {
-		t.Errorf("decode = %+v", logs)
-	}
-}
-
-func TestGetJSONEncodesQueryValues(t *testing.T) {
-	var rawQuery string
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rawQuery = r.URL.RawQuery
-		_, _ = w.Write([]byte(`{"success":true,"data":{"ok":true}}`))
-	}))
-	defer ts.Close()
-
-	_, err := New(ts.URL, "tok", 0).GetJSON(context.Background(), "/v1/test", url.Values{
-		"service": {"checkout & billing"},
-		"tags":    {"one", "two"},
+func TestLogsAndTracesAndStreaming(t *testing.T) {
+	c := newTestClient(t, func(s *grpc.Server) {
+		logsv1.RegisterLogsServiceServer(s, &fakeLogsServer{
+			byTraceFn: func(_ context.Context, req *logsv1.GetLogsByTraceRequest) (*logsv1.LogsListResponse, error) {
+				if req.TraceId != "abc123" || req.StartMs != 1000 || req.EndMs != 2000 || req.Limit != 100 {
+					t.Errorf("unexpected req: %+v", req)
+				}
+				return &logsv1.LogsListResponse{Items: []*logsv1.Log{{Id: "1", Body: "hello"}}}, nil
+			},
+			tailFn: func(_ *logsv1.TailLogsRequest, stream grpc.ServerStreamingServer[logsv1.TailLogsEvent]) error {
+				_ = stream.Send(&logsv1.TailLogsEvent{Cursor: "10", Heartbeat: true})
+				return stream.Send(&logsv1.TailLogsEvent{Cursor: "20", Log: &logsv1.Log{Id: "l1", Body: "boom"}})
+			},
+		})
+		tracesv1.RegisterTracesServiceServer(s, &fakeTracesServer{
+			queryFn: func(context.Context, *tracesv1.QueryTracesRequest) (*tracesv1.QueryTracesResponse, error) {
+				return &tracesv1.QueryTracesResponse{
+					Results:  []*tracesv1.Trace{{TraceId: "t1", StartMs: 1000, DurationMs: 12.5, RootService: "api"}},
+					PageInfo: &commonv1.PageInfo{Limit: 20},
+				}, nil
+			},
+			tailFn: func(_ *tracesv1.TailTracesRequest, stream grpc.ServerStreamingServer[tracesv1.TailTracesEvent]) error {
+				return stream.Send(&tracesv1.TailTracesEvent{Cursor: "99", Trace: &tracesv1.Trace{TraceId: "t2", StartMs: 99}})
+			},
+		})
 	})
-	if err != nil {
-		t.Fatalf("GetJSON: %v", err)
+
+	logs, err := c.LogsByTrace(context.Background(), "abc123", 1000, 2000, 100)
+	if err != nil || len(logs) != 1 || logs[0].Body != "hello" {
+		t.Fatalf("LogsByTrace: %v %+v", err, logs)
 	}
-	values, err := url.ParseQuery(rawQuery)
-	if err != nil {
-		t.Fatalf("ParseQuery: %v", err)
+	var gotLogs []Log
+	cur, err := c.TailLogs(context.Background(), dsl.LogFilters{}, "", 1000, func(l Log, _ string) error {
+		gotLogs = append(gotLogs, l)
+		return nil
+	})
+	if err != nil || cur != "20" || len(gotLogs) != 1 || gotLogs[0].ID != "l1" {
+		t.Fatalf("TailLogs: cur=%q err=%v logs=%+v", cur, err, gotLogs)
 	}
-	if values.Get("service") != "checkout & billing" || strings.Join(values["tags"], ",") != "one,two" {
-		t.Errorf("query values = %#v", values)
+	traces, err := c.SearchTraces(context.Background(), TracesQueryRequest{StartMs: 1, EndMs: 2, Limit: 20})
+	if err != nil || len(traces.Results) != 1 || traces.Results[0].DurationMs != 12.5 {
+		t.Fatalf("SearchTraces: %v %+v", err, traces)
+	}
+	var gotTraces []Trace
+	tcur, err := c.TailTraces(context.Background(), dsl.TraceFilters{}, "", 1000, func(tr Trace, _ string) error {
+		gotTraces = append(gotTraces, tr)
+		return nil
+	})
+	if err != nil || tcur != "99" || len(gotTraces) != 1 || gotTraces[0].TraceID != "t2" {
+		t.Fatalf("TailTraces: cur=%q err=%v traces=%+v", tcur, err, gotTraces)
 	}
 }
 
-func TestMuteMonitorUsesNativeDurationField(t *testing.T) {
-	var body map[string]any
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode body: %v", err)
-		}
-		_, _ = w.Write([]byte(`{"success":true,"data":{}}`))
-	}))
-	defer ts.Close()
-
-	if err := New(ts.URL, "tok", 0).MuteMonitor(context.Background(), 7, 3600); err != nil {
-		t.Fatalf("MuteMonitor: %v", err)
-	}
-	if body["durationSec"] != float64(3600) {
-		t.Errorf("body = %#v, want durationSec", body)
-	}
-	if _, exists := body["duration_sec"]; exists {
-		t.Errorf("body contains obsolete duration_sec: %#v", body)
-	}
-}
-
-func TestDashboardListDecodesNativeEnvelope(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"success":true,"data":{"results":[{"id":4,"name":"API","iconColor":"blue","isFavorite":true,"createdAtMs":1767225600000}],"total":1}}`))
-	}))
-	defer ts.Close()
-
-	pages, err := New(ts.URL, "tok", 0).ListDashboards(context.Background(), "", "", false, 50, "")
-	if err != nil {
-		t.Fatalf("ListDashboards: %v", err)
-	}
-	if len(pages.Results) != 1 || pages.Results[0].IconColor != "blue" || !pages.Results[0].IsFavorite {
-		t.Errorf("pages = %#v", pages)
-	}
-}
-
-func TestTraceSearchDecodesNativeTimingFields(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"success":true,"data":{"results":[{"traceId":"t1","startMs":1000,"durationMs":12.5,"rootService":"api","rootOperation":"GET /","spanCount":2,"hasError":false}],"pageInfo":{"hasMore":false,"limit":20}}}`))
-	}))
-	defer ts.Close()
-
-	resp, err := New(ts.URL, "tok", 0).SearchTraces(context.Background(), TracesQueryRequest{StartMs: 1, EndMs: 2, Limit: 20})
-	if err != nil {
-		t.Fatalf("SearchTraces: %v", err)
-	}
-	if len(resp.Results) != 1 || resp.Results[0].StartMs != 1000 || resp.Results[0].DurationMs != 12.5 {
-		t.Errorf("response = %#v", resp)
-	}
-}
-
-func TestCatalogCursors(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		if r.Method != "GET" || q.Get("cursor") != "first" || strings.HasSuffix(r.URL.Path, "/monitors") && strings.Join(q["status"], ",") != "alert,warn" {
-			t.Error(r.Method, r.URL)
-		}
-		_, _ = w.Write([]byte(`{"success":true,"data":{"results":[{"id":1}],"pageInfo":{"limit":1,"hasMore":true,"nextCursor":"second"},"counts":{"alert":2},"total":2}}`))
-	}))
-	defer ts.Close()
-	c := New(ts.URL, "tok", 1)
-	pages, err := c.ListDashboards(t.Context(), "", "", false, 1, "first")
-	if err != nil || pages.PageInfo.NextCursor != "second" || pages.Total == nil || *pages.Total != 2 {
-		t.Fatal(pages, err)
-	}
-	monitors, err := c.ListMonitors(t.Context(), "triggered", "", "", "", nil, 1, "first")
-	if err != nil || monitors.PageInfo.NextCursor != "second" || monitors.Counts["alert"] != 2 {
-		t.Fatal(monitors, err)
-	}
-}
-
-func TestExportImport(t *testing.T) {
-	spec, err := os.ReadFile("testdata/widget.json")
+func TestDashboardsFieldMaskAndExportImport(t *testing.T) {
+	specRaw, err := os.ReadFile("testdata/widget.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var calls []string
-	var posted CreatePageRequest
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls = append(calls, r.Method+" "+r.URL.Path)
-		if r.Method == "POST" {
-			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
-				t.Error(err)
-			}
-		}
-		fmt.Fprintf(w, `{"success":true,"data":{"id":7,"name":"old","widgets":[{"id":2,"spec":%s,"position":4}]}}`, spec)
-	}))
-	defer ts.Close()
-	c := New(ts.URL, "token", 1)
+	var specMap map[string]any
+	if err := json.Unmarshal(specRaw, &specMap); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := structpb.NewStruct(specMap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotMask []string
+	var created *dashboardsv1.CreatePageRequest
+	c := newTestClient(t, func(s *grpc.Server) {
+		dashboardsv1.RegisterDashboardsServiceServer(s, &fakeDashboardsServer{
+			listFn: func(_ context.Context, req *dashboardsv1.ListPagesRequest) (*dashboardsv1.ListPagesResponse, error) {
+				return &dashboardsv1.ListPagesResponse{
+					Results:  []*dashboardsv1.DashboardPage{{Id: 4, Name: "API", IconColor: "blue", IsFavorite: true}},
+					Total:    2,
+					PageInfo: &commonv1.PageInfo{Limit: 1, HasMore: true, NextCursor: "second"},
+				}, nil
+			},
+			getFn: func(context.Context, *dashboardsv1.GetPageRequest) (*dashboardsv1.DashboardPageDetail, error) {
+				return &dashboardsv1.DashboardPageDetail{
+					Page:    &dashboardsv1.DashboardPage{Id: 7, Name: "old"},
+					Widgets: []*dashboardsv1.DashboardWidget{{Id: 2, Spec: spec, Position: 4}},
+				}, nil
+			},
+			createFn: func(_ context.Context, req *dashboardsv1.CreatePageRequest) (*dashboardsv1.DashboardPage, error) {
+				created = req
+				return &dashboardsv1.DashboardPage{Id: 8, Name: req.Name}, nil
+			},
+			updateFn: func(_ context.Context, req *dashboardsv1.UpdatePageRequest) (*dashboardsv1.DashboardPage, error) {
+				gotMask = req.GetUpdateMask().GetPaths()
+				return &dashboardsv1.DashboardPage{Id: req.Id}, nil
+			},
+		})
+	})
+
+	pages, err := c.ListDashboards(t.Context(), "", "", false, 1, "first")
+	if err != nil || pages.PageInfo.NextCursor != "second" || *pages.Total != 2 || !pages.Results[0].IsFavorite {
+		t.Fatalf("ListDashboards: %v %+v", err, pages)
+	}
+	desc := ""
+	fav := false
+	if _, err := c.UpdateDashboard(t.Context(), 7, UpdatePageRequest{Description: &desc, IsFavorite: &fav}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(gotMask, ",") != "description,is_favorite" {
+		t.Fatalf("update_mask = %v, want [description is_favorite]", gotMask)
+	}
 	export, err := c.ExportDashboard(t.Context(), 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.CreateDashboard(t.Context(), export.ImportRequest("copy"))
-	if err != nil || strings.Join(calls, ",") != "GET /api/v1/dashboard-pages/7,POST /api/v1/dashboard-pages" || posted.Name != "copy" || len(posted.Widgets) != 1 || posted.Widgets[0].Position != 4 {
-		t.Fatal(err, calls, posted)
+	if _, err := c.CreateDashboard(t.Context(), export.ImportRequest("copy")); err != nil {
+		t.Fatal(err)
+	}
+	if created.Name != "copy" || len(created.Widgets) != 1 || created.Widgets[0].Position != 4 {
+		t.Fatalf("created = %+v", created)
+	}
+}
+
+func TestMonitorsMuteListAndWatch(t *testing.T) {
+	var gotDuration int32
+	c := newTestClient(t, func(s *grpc.Server) {
+		monitorsv1.RegisterMonitorsServiceServer(s, &fakeMonitorsServer{
+			listFn: func(_ context.Context, req *monitorsv1.ListMonitorsRequest) (*monitorsv1.ListMonitorsResponse, error) {
+				if strings.Join(req.Statuses, ",") != "alert,warn" || req.Cursor != "first" {
+					t.Errorf("unexpected req: %+v", req)
+				}
+				return &monitorsv1.ListMonitorsResponse{
+					Results:  []*monitorsv1.Monitor{{Id: 1}},
+					Counts:   &monitorsv1.StatusCounts{Alert: 2},
+					PageInfo: &commonv1.PageInfo{Limit: 1, HasMore: true, NextCursor: "second"},
+				}, nil
+			},
+			muteFn: func(_ context.Context, req *monitorsv1.MuteMonitorRequest) (*commonv1.OKResponse, error) {
+				gotDuration = req.DurationSec
+				return &commonv1.OKResponse{Ok: true}, nil
+			},
+			watchFn: func(_ *monitorsv1.WatchMonitorEventsRequest, stream grpc.ServerStreamingServer[monitorsv1.WatchMonitorEventsResponse]) error {
+				return stream.Send(&monitorsv1.WatchMonitorEventsResponse{
+					CursorMs: 555,
+					Event:    &monitorsv1.MonitorEvent{Id: 3, MonitorId: 7, MonitorName: "err-rate", Kind: "triggered"},
+				})
+			},
+		})
+	})
+
+	if err := c.MuteMonitor(context.Background(), 7, 3600); err != nil || gotDuration != 3600 {
+		t.Fatalf("MuteMonitor: err=%v duration=%d", err, gotDuration)
+	}
+	monitors, err := c.ListMonitors(t.Context(), "triggered", "", "", "", nil, 1, "first")
+	if err != nil || monitors.PageInfo.NextCursor != "second" || monitors.Counts["alert"] != 2 {
+		t.Fatalf("ListMonitors: %v %+v", err, monitors)
+	}
+	var events []MonitorEvent
+	cur, err := c.WatchMonitorEvents(t.Context(), nil, 0, 1000, func(ev MonitorEvent, _ int64) error {
+		events = append(events, ev)
+		return nil
+	})
+	if err != nil || cur != 555 || len(events) != 1 || events[0].MonitorName != "err-rate" {
+		t.Fatalf("WatchMonitorEvents: cur=%d err=%v events=%+v", cur, err, events)
 	}
 }

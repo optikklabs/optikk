@@ -6,9 +6,9 @@ set -e
 
 echo "--- Optikk CLI Smoke Test ---"
 
-export OPTIKK_API_URL="http://localhost:8080"
+export OPTIKK_GRPC_ADDR="grpc.optikk.in:443"
 export OPTIKK_OUTPUT="json"
-export FORCE_AGENT_MODE="1"
+export OPTIKK_AGENT="1"
 
 # 1. Auth (expects an active session or OPTIKK_TOKEN)
 echo "Testing auth status..."

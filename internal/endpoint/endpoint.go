@@ -1,62 +1,58 @@
-// Package endpoint resolves the Optikk service URLs the CLI talks to.
-// Optikk is a hosted service: the endpoints below are the only ones the CLI
-// targets, and every one of them is HTTPS.
 package endpoint
 
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 )
 
 const (
-	// APIURL is the hosted query API. It must stay in sync with the web app's
-	// VITE_API_BASE_URL (web/.env.production) — both call the same surface.
-	APIURL = "https://api.optikk.in"
-
-	// AppURL is the Optikk web app: dashboards, traces, and settings.
-	AppURL = "https://app.optikk.in"
-
-	// SiteURL is the marketing site, which hosts support and legal pages.
-	SiteURL = "https://optikk.in"
-
-	// DocsURL is the documentation site. It is a separate host from SiteURL —
-	// optikk.in/docs does not exist and would silently render the landing page.
-	DocsURL = "https://docs.optikk.dev"
+	GRPCAddr = "grpc.optikk.in:443"
+	AppURL   = "https://app.optikk.in"
+	SiteURL  = "https://optikk.in"
+	DocsURL  = "https://docs.optikk.dev"
 )
 
-// ErrInsecure is returned for any API URL that is not HTTPS.
-var ErrInsecure = errors.New("api url must be https")
+var ErrInsecure = errors.New("grpc address must use TLS (grpcs://host:port or host:port)")
 
-// Resolve returns the API base URL in priority order:
-//  1. explicit (--api-url flag or OPTIKK_API_URL)
-//  2. contextURL (the active context's api_url)
-//  3. APIURL (the hosted API)
-//
-// The result is always an HTTPS URL with no trailing slash; anything else is
-// rejected rather than silently downgraded, so credentials and telemetry can
-// never leave over plaintext.
-func Resolve(explicit, contextURL string) (string, error) {
-	for _, candidate := range []string{explicit, contextURL} {
+func Resolve(explicit, contextAddr string) (string, error) {
+	for _, candidate := range []string{explicit, contextAddr} {
 		candidate = strings.TrimSpace(candidate)
 		if candidate == "" {
 			continue
 		}
 		return validate(candidate)
 	}
-	return APIURL, nil
+	return GRPCAddr, nil
 }
 
-// validate normalises a URL and enforces the HTTPS-only rule.
 func validate(raw string) (string, error) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "", fmt.Errorf("%q is not a valid url: %w", raw, err)
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return "", fmt.Errorf("%q is not a valid gRPC address: %w", raw, err)
+		}
+		if u.Scheme != "grpcs" || u.Host == "" {
+			return "", fmt.Errorf("%w, got %q\n  optikk v2 uses gRPC over TLS 1.3 — use %s (or grpcs://host:port)",
+				ErrInsecure, raw, GRPCAddr)
+		}
+		return ensurePort(u.Host)
 	}
-	if u.Scheme != "https" || u.Host == "" {
-		return "", fmt.Errorf("%w, got %q\n  Optikk is a hosted service — use %s, or set a context with:\n    optikk config set-context <name> --api-url https://…",
-			ErrInsecure, raw, APIURL)
+	return ensurePort(raw)
+}
+
+func ensurePort(hostport string) (string, error) {
+	hostport = strings.TrimRight(strings.TrimSpace(hostport), "/")
+	if hostport == "" || strings.Contains(hostport, "/") {
+		return "", fmt.Errorf("%w, got %q", ErrInsecure, hostport)
 	}
-	return strings.TrimRight(u.String(), "/"), nil
+	if _, _, err := net.SplitHostPort(hostport); err == nil {
+		return hostport, nil
+	}
+	if strings.Contains(hostport, ":") && !strings.HasPrefix(hostport, "[") {
+		return "", fmt.Errorf("%w, got %q", ErrInsecure, hostport)
+	}
+	return net.JoinHostPort(strings.Trim(hostport, "[]"), "443"), nil
 }

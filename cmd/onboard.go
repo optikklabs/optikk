@@ -23,9 +23,10 @@ func newOnboardCmd(app *App) *cobra.Command {
 				return err
 			}
 			client := apiclient.New(apiBase)
+			defer func() { _ = client.Close() }()
 
 			doc := onboardDoc{Status: "ready", Next: "optikk verify --from 15m"}
-			if cached, err := apiclient.LoadSession(); err == nil && cached.APIURL == apiBase {
+			if cached, err := apiclient.LoadSession(); err == nil && cached.GRPCAddr == apiBase {
 				token, err := resolveToken(cmd, app)
 				if err != nil {
 					return err

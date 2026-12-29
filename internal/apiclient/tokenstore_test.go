@@ -70,13 +70,13 @@ func withFakeKeyring(t *testing.T) *fakeKeyring {
 func TestContextAndSessionRoundTripPlaintextFallback(t *testing.T) {
 	isolateHome(t)
 
-	if err := SetContext("prod", "https://api.optikk.in", 4); err != nil {
+	if err := SetContext("prod", "grpc.optikk.in:443", 4); err != nil {
 		t.Fatalf("SetContext: %v", err)
 	}
 	if err := UseContext("prod"); err != nil {
 		t.Fatalf("UseContext: %v", err)
 	}
-	if err := SaveSession("https://api.optikk.in", SessionUpdate{
+	if err := SaveSession("grpc.optikk.in:443", SessionUpdate{
 		AccessToken:      "jwt-123",
 		RefreshToken:     "rt-456",
 		RefreshExpiresIn: 3600,
@@ -112,7 +112,7 @@ func TestKeyringStoresSecretsOutOfConfigAndCleansUp(t *testing.T) {
 	isolateHome(t)
 	fk := withFakeKeyring(t)
 
-	if err := SaveSession("https://api.optikk.in", SessionUpdate{
+	if err := SaveSession("grpc.optikk.in:443", SessionUpdate{
 		AccessToken:      "jwt-secret",
 		RefreshToken:     "rt-secret",
 		RefreshExpiresIn: 3600,
@@ -143,7 +143,7 @@ func TestKeyringStoresSecretsOutOfConfigAndCleansUp(t *testing.T) {
 	if _, err := LoadSession(); clierr.ExitCode(err) != 3 {
 		t.Fatalf("locked LoadSession exit = %d, want 3 (%v)", clierr.ExitCode(err), err)
 	}
-	if err := SaveSession("https://api.optikk.in", SessionUpdate{AccessToken: "jwt-2"}); clierr.ExitCode(err) != 3 {
+	if err := SaveSession("grpc.optikk.in:443", SessionUpdate{AccessToken: "jwt-2"}); clierr.ExitCode(err) != 3 {
 		t.Fatalf("locked SaveSession exit = %d, want 3 (%v)", clierr.ExitCode(err), err)
 	}
 
@@ -158,7 +158,7 @@ func TestKeyringStoresSecretsOutOfConfigAndCleansUp(t *testing.T) {
 
 func TestLegacyPlaintextMigratesToKeyring(t *testing.T) {
 	isolateHome(t)
-	if err := SaveSession("https://api.optikk.in", SessionUpdate{
+	if err := SaveSession("grpc.optikk.in:443", SessionUpdate{
 		AccessToken:  "jwt-legacy",
 		RefreshToken: "rt-legacy",
 	}); err != nil {
@@ -185,7 +185,7 @@ func TestLegacyPlaintextMigratesToKeyring(t *testing.T) {
 func TestSaveSessionReplacesPreviousSession(t *testing.T) {
 	isolateHome(t)
 
-	if err := SaveSession("https://api.optikk.in", SessionUpdate{
+	if err := SaveSession("grpc.optikk.in:443", SessionUpdate{
 		AccessToken:      "jwt-1",
 		RefreshToken:     "rt-old",
 		RefreshExpiresIn: 3600,
@@ -194,7 +194,7 @@ func TestSaveSessionReplacesPreviousSession(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveSession initial: %v", err)
 	}
-	if err := SaveSession("https://api.optikk.in", SessionUpdate{AccessToken: "jwt-2"}); err != nil {
+	if err := SaveSession("grpc.optikk.in:443", SessionUpdate{AccessToken: "jwt-2"}); err != nil {
 		t.Fatalf("SaveSession update: %v", err)
 	}
 	ctx, err := CurrentContext()
@@ -216,7 +216,7 @@ func TestLoadSessionNoSession(t *testing.T) {
 func TestClearSessionClearsTokensAndIdentity(t *testing.T) {
 	isolateHome(t)
 
-	if err := SaveSession("https://api.optikk.in", SessionUpdate{
+	if err := SaveSession("grpc.optikk.in:443", SessionUpdate{
 		AccessToken:      "jwt-abc",
 		RefreshToken:     "rt-abc",
 		RefreshExpiresIn: 3600,
@@ -236,8 +236,8 @@ func TestClearSessionClearsTokensAndIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CurrentContext: %v", err)
 	}
-	if ctx.APIURL != "https://api.optikk.in" || ctx.TenantID != 3 || ctx.Token != "" || ctx.RefreshToken != "" || ctx.Email != "" {
-		t.Errorf("expected preserved api_url/team_id with cleared session, got %+v", ctx)
+	if ctx.GRPCAddr != "grpc.optikk.in:443" || ctx.TenantID != 3 || ctx.Token != "" || ctx.RefreshToken != "" || ctx.Email != "" {
+		t.Errorf("expected preserved grpc_addr/team_id with cleared session, got %+v", ctx)
 	}
 }
 
