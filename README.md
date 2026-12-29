@@ -2,6 +2,12 @@
 
 CLI for [Optikk](https://optikk.in) — query traces, logs, metrics, errors, infra, and LLM telemetry from your terminal or AI coding agent.
 
+## Dashboard and monitor compatibility
+
+Deploy the matching query service before upgrading clients. Dashboard PATCH leaves omitted or null fields unchanged. Pass `--favorite=false`, `--tags=` or `--description=` to clear them. Older CLIs send `isFavorite: false` even on a rename, so upgrade them before editing dashboards.
+
+**Breaking change** — JSON and YAML from `dashboards list` and `monitors list` now include `results` and `pageInfo`. Scripts that read an array should read `.results` and pass `.pageInfo.nextCursor` to `--cursor` while `.pageInfo.hasMore` is true. Dashboard imports use a single create request with widgets. Preview it with `optikk dashboards import -f dashboard.json --dry-run`. Acknowledging a firing monitor records ownership and pauses reminders until recovery.
+
 ## Install
 
 ```sh

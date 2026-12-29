@@ -1,0 +1,39 @@
+name: Checks
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./...
+
+  contracts:
+    runs-on: ubuntu-latest
+    env:
+      HAS_QUERY_ACCESS: ${{ secrets.QUERY_READ_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: env.HAS_QUERY_ACCESS == 'true'
+        with:
+          repository: optikklabs/query
+          ref: ${{ vars.QUERY_CONTRACT_SHA || 'main' }}
+          path: query
+          token: ${{ secrets.QUERY_READ_TOKEN }}
+          persist-credentials: false
+      - name: Compare query contracts
+        if: env.HAS_QUERY_ACCESS == 'true'
+        run: |
+          git -C query rev-parse HEAD
+          cmp query/internal/app/testdata/wire.json internal/queryclient/testdata/wire.json
+          for fixture in widget invalid-widget; do
+            cmp "query/internal/modules/dashboards/testdata/$fixture.json" "internal/queryclient/testdata/$fixture.json"
+          done
+          cmp query/contract.json internal/queryclient/testdata/contract.json

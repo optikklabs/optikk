@@ -80,6 +80,8 @@ type PageInfo struct {
 
 // Page keeps pagination metadata attached to the result rows.
 type Page[T any] struct {
-	Results  []T      `json:"results"`
-	PageInfo PageInfo `json:"pageInfo"`
+	Total    *int           `json:"total,omitempty"`
+	Counts   map[string]int `json:"counts,omitempty"`
+	Results  []T            `json:"results"`
+	PageInfo PageInfo       `json:"pageInfo"`
 }

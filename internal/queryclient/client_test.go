@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 
@@ -187,7 +189,7 @@ func TestDashboardListDecodesNativeEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListDashboards: %v", err)
 	}
-	if len(pages) != 1 || pages[0].IconColor != "blue" || !pages[0].IsFavorite {
+	if len(pages.Results) != 1 || pages.Results[0].IconColor != "blue" || !pages.Results[0].IsFavorite {
 		t.Errorf("pages = %#v", pages)
 	}
 }
@@ -204,5 +206,53 @@ func TestTraceSearchDecodesNativeTimingFields(t *testing.T) {
 	}
 	if len(resp.Results) != 1 || resp.Results[0].StartMs != 1000 || resp.Results[0].DurationMs != 12.5 {
 		t.Errorf("response = %#v", resp)
+	}
+}
+
+func TestCatalogCursors(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.Method != "GET" || q.Get("cursor") != "first" || strings.HasSuffix(r.URL.Path, "/monitors") && strings.Join(q["status"], ",") != "alert,warn" {
+			t.Error(r.Method, r.URL)
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{"results":[{"id":1}],"pageInfo":{"limit":1,"hasMore":true,"nextCursor":"second"},"counts":{"alert":2},"total":2}}`))
+	}))
+	defer ts.Close()
+	c := New(ts.URL, "tok", 1)
+	pages, err := c.ListDashboards(t.Context(), "", "", false, 1, "first")
+	if err != nil || pages.PageInfo.NextCursor != "second" || pages.Total == nil || *pages.Total != 2 {
+		t.Fatal(pages, err)
+	}
+	monitors, err := c.ListMonitors(t.Context(), "triggered", "", "", "", nil, 1, "first")
+	if err != nil || monitors.PageInfo.NextCursor != "second" || monitors.Counts["alert"] != 2 {
+		t.Fatal(monitors, err)
+	}
+}
+
+func TestExportImport(t *testing.T) {
+	spec, err := os.ReadFile("testdata/widget.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	var posted CreatePageRequest
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		if r.Method == "POST" {
+			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
+				t.Error(err)
+			}
+		}
+		fmt.Fprintf(w, `{"success":true,"data":{"id":7,"name":"old","widgets":[{"id":2,"spec":%s,"position":4}]}}`, spec)
+	}))
+	defer ts.Close()
+	c := New(ts.URL, "token", 1)
+	export, err := c.ExportDashboard(t.Context(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.CreateDashboard(t.Context(), export.ImportRequest("copy"))
+	if err != nil || strings.Join(calls, ",") != "GET /api/v1/dashboard-pages/7,POST /api/v1/dashboard-pages" || posted.Name != "copy" || len(posted.Widgets) != 1 || posted.Widgets[0].Position != 4 {
+		t.Fatal(err, calls, posted)
 	}
 }

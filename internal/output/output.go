@@ -200,6 +200,15 @@ func (w *Writer) WriteYAML(v any) error {
 	return yaml.NewEncoder(w.Out).Encode(normalized)
 }
 
+// Success emits one result in the selected output format.
+func (w *Writer) Success(result any, format string, args ...any) error {
+	if w.Format == FormatJSON || w.Format == FormatYAML {
+		return w.WriteDocument(result)
+	}
+	w.Msg(format, args...)
+	return nil
+}
+
 // Msg prints a non-data status message to stderr. It is suppressed in
 // structured output modes (JSON/YAML) to keep automation quiet.
 func (w *Writer) Msg(format string, args ...any) {

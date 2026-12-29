@@ -10,25 +10,40 @@ import (
 
 // Monitor mirrors query/internal/modules/alerting/monitors models.
 type Monitor struct {
-	ID           int64           `json:"id"`
-	Name         string          `json:"name"`
-	Type         string          `json:"type"`
-	Status       string          `json:"status"`
-	Priority     string          `json:"priority"`
-	MutedUntilMs *int64          `json:"mutedUntilMs"`
-	Tags         []string        `json:"tags"`
-	Query        json.RawMessage `json:"query"`
-	CreatedAtMs  int64           `json:"createdAtMs"`
-	UpdatedAtMs  *int64          `json:"updatedAtMs"`
+	ID                int64           `json:"id"`
+	Name              string          `json:"name"`
+	Type              string          `json:"type"`
+	Priority          string          `json:"priority"`
+	Status            string          `json:"status"`
+	CurrentValue      *float64        `json:"currentValue"`
+	Scope             json.RawMessage `json:"scope"`
+	Query             json.RawMessage `json:"query"`
+	Conditions        json.RawMessage `json:"conditions"`
+	Notify            json.RawMessage `json:"notify"`
+	MessageBody       string          `json:"messageBody"`
+	RunbookURL        string          `json:"runbookUrl"`
+	Tags              []string        `json:"tags"`
+	EvalEverySec      int             `json:"evalEverySec"`
+	RenotifyEverySec  *int            `json:"renotifyEverySec"`
+	MutedUntilMs      *int64          `json:"mutedUntilMs"`
+	Active            bool            `json:"active"`
+	AckedByUserID     *int64          `json:"ackedByUserId"`
+	AckedAtMs         *int64          `json:"ackedAtMs"`
+	LastEvaluatedAtMs *int64          `json:"lastEvaluatedAtMs"`
+	TriggeredAtMs     *int64          `json:"triggeredAtMs"`
+	CreatedAtMs       int64           `json:"createdAtMs"`
+	UpdatedAtMs       *int64          `json:"updatedAtMs"`
 }
 
 // ListMonitors lists monitors with optional filters.
-func (c *Client) ListMonitors(ctx context.Context, status, monType, priority, search string, muted *bool, limit int, cursor string) ([]Monitor, error) {
+func (c *Client) ListMonitors(ctx context.Context, status, monType, priority, search string, muted *bool, limit int, cursor string) (*Page[Monitor], error) {
 	params := url.Values{"limit": {strconv.Itoa(limit)}}
 	if cursor != "" {
 		params.Set("cursor", cursor)
 	}
-	if status != "" {
+	if status == "triggered" {
+		params["status"] = []string{"alert", "warn"}
+	} else if status != "" {
 		params.Set("status", status)
 	}
 	if monType != "" {
@@ -44,13 +59,11 @@ func (c *Client) ListMonitors(ctx context.Context, status, monType, priority, se
 		params.Set("muted", strconv.FormatBool(*muted))
 	}
 	path := "/v1/monitors?" + params.Encode()
-	var resp struct {
-		Results []Monitor `json:"results"`
-	}
+	var resp Page[Monitor]
 	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
 		return nil, err
 	}
-	return resp.Results, nil
+	return &resp, nil
 }
 
 // GetMonitor returns a single monitor.

@@ -65,8 +65,7 @@ func newConfirmedDeleteCmd(app *App, use, short string, argCount int, noun, path
 		if err := client.DeleteJSON(cmd.Context(), path(args)); err != nil {
 			return err
 		}
-		resolveOutput(cmd, app).Msg("✓ Deleted %s", label)
-		return nil
+		return resolveOutput(cmd, app).Success(map[string]any{"path": path(args), "action": "deleted"}, "✓ Deleted %s", label)
 	}}
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm deletion")
 	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned delete without sending it")

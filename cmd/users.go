@@ -88,8 +88,7 @@ func newUsersRemoveCmd(app *App) *cobra.Command {
 		if err := client.RemoveUser(cmd.Context(), id); err != nil {
 			return err
 		}
-		resolveOutput(cmd, app).Msg("✓ Removed user %d", id)
-		return nil
+		return resolveOutput(cmd, app).Success(map[string]any{"id": id, "action": "removed"}, "✓ Removed user %d", id)
 	}}
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm removal")
 	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned delete without sending it")

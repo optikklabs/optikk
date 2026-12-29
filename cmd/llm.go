@@ -17,6 +17,7 @@ func newLLMCmd(app *App) *cobra.Command {
 		newLLMTracesCmd(app),
 		newLLMTraceGetCmd(app),
 		newLLMRangeGetCmd(app, "overview", "Show the LLM observability overview", "/v1/llm/overview"),
+		newLLMRangeGetCmd(app, "insights", "Show LLM insights", "/v1/llm/insights"),
 		newLLMRangeGetCmd(app, "models", "Show usage grouped by model", "/v1/llm/models"),
 		newLLMSpanIOCmd(app),
 		newLLMScoresCmd(app),

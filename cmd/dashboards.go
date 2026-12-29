@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
+	"regexp"
+	"strings"
 	"time"
 
+	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/endpoint"
-	"github.com/optikklabs/optikk/internal/output"
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -55,7 +58,7 @@ func newDashboardsListCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"ID", "NAME", "TAGS", "UPDATED"}
-			return output.WriteItems(out, headers, pages, func(p queryclient.DashboardPage) []string {
+			return writePage(out, headers, pages, func(p queryclient.DashboardPage) []string {
 				updated := "—"
 				if p.UpdatedAtMs != nil {
 					updated = time.UnixMilli(*p.UpdatedAtMs).UTC().Format("2006-01-02 15:04")
@@ -132,8 +135,7 @@ func newDashboardsCreateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out.Msg("✓ Created dashboard %d: %s", page.ID, page.Name)
-			return out.WriteDocument(page)
+			return out.Success(page, "✓ Created dashboard %d: %s", page.ID, page.Name)
 		},
 	}
 
@@ -162,13 +164,28 @@ func newDashboardsUpdateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			req := queryclient.CreatePageRequest{
-				Name:        name,
-				Description: description,
-				Icon:        icon,
-				IconColor:   iconColor,
-				Tags:        tags,
-				IsFavorite:  favorite,
+			req := queryclient.UpdatePageRequest{}
+			flags := cmd.Flags()
+			if flags.Changed("name") {
+				req.Name = &name
+			}
+			if flags.Changed("description") {
+				req.Description = &description
+			}
+			if flags.Changed("icon") {
+				req.Icon = &icon
+			}
+			if flags.Changed("icon-color") {
+				req.IconColor = &iconColor
+			}
+			if flags.Changed("tags") {
+				req.Tags = &tags
+			}
+			if flags.Changed("favorite") {
+				req.IsFavorite = &favorite
+			}
+			if req == (queryclient.UpdatePageRequest{}) {
+				return clierr.New(clierr.Usage, "provide a field to update", "use --name, --description, --icon, --icon-color, --tags or --favorite")
 			}
 			if isDryRun {
 				return dryRun(cmd, app, http.MethodPatch, fmt.Sprintf("/v1/dashboard-pages/%d", id), req)
@@ -182,8 +199,7 @@ func newDashboardsUpdateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out.Msg("✓ Updated dashboard %d", page.ID)
-			return out.WriteDocument(page)
+			return out.Success(page, "✓ Updated dashboard %d", page.ID)
 		},
 	}
 
@@ -223,8 +239,7 @@ func newDashboardsDeleteCmd(app *App) *cobra.Command {
 			if err := client.DeleteDashboard(cmd.Context(), id); err != nil {
 				return err
 			}
-			out.Msg("✓ Deleted dashboard %d", id)
-			return nil
+			return out.Success(map[string]any{"id": id, "action": "deleted"}, "✓ Deleted dashboard %d", id)
 		},
 	}
 
@@ -291,26 +306,37 @@ func newDashboardsImportCmd(app *App) *cobra.Command {
 			if err := json.Unmarshal(data, &export); err != nil {
 				return fmt.Errorf("parsing import file: %w", err)
 			}
+			if strings.TrimSpace(export.Page.Name) == "" || export.Widgets == nil {
+				return clierr.New(clierr.Usage, "invalid dashboard export", "expected page.name and a widgets array in the import file")
+			}
+			req := export.ImportRequest(name)
+			if strings.TrimSpace(req.Name) == "" {
+				return clierr.New(clierr.Usage, "empty dashboard name", "provide a non-blank --name")
+			}
+			for _, widget := range req.Widgets {
+				if len(widget.Spec) == 0 || string(widget.Spec) == "null" {
+					return clierr.New(clierr.Usage, "missing widget spec", "check the dashboard export")
+				}
+			}
 			if isDryRun {
-				return dryRun(cmd, app, http.MethodPost, "/v1/dashboard-pages", map[string]any{"export": export, "name": name})
+				return dryRun(cmd, app, http.MethodPost, "/v1/dashboard-pages", req)
 			}
 			client, err := resolveClient(cmd, app)
 			if err != nil {
 				return err
 			}
 			out := resolveOutput(cmd, app)
-			page, err := client.ImportDashboard(cmd.Context(), export, name)
+			page, err := client.CreateDashboard(cmd.Context(), req)
 			if err != nil {
 				return err
 			}
-			out.Msg("✓ Imported dashboard %d: %s", page.ID, page.Name)
-			return nil
+			return out.Success(page, "✓ Imported dashboard %d: %s", page.ID, page.Name)
 		},
 	}
 
 	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON file to import (required)")
 	cmd.Flags().StringVar(&name, "name", "", "override dashboard name")
-	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "validate import file and print the planned request without sending it")
+	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "parse the file and print the planned request without sending it")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }
@@ -325,12 +351,22 @@ func newDashboardsURLCmd(app *App) *cobra.Command {
 		Example: `  optikk dashboards url 3 --from 1h`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Dashboards are rendered by the web app, not the API host.
-			id := args[0]
-			url := fmt.Sprintf("%s/dashboards/%s", endpoint.AppURL, id)
-			if from != "" {
-				url += "?from=" + from
+			id, err := parsePositiveID(args[0])
+			if err != nil {
+				return err
 			}
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), url)
+			link, err := url.Parse(fmt.Sprintf("%s/dashboards/%d", endpoint.AppURL, id))
+			if err != nil {
+				return err
+			}
+			if from != "" {
+				duration := strings.TrimPrefix(from, "now-")
+				if !regexp.MustCompile(`^[1-9][0-9]*[mhd]$`).MatchString(duration) {
+					return clierr.New(clierr.Usage, "invalid --from", "use a duration like 15m, 1h or 7d")
+				}
+				link.RawQuery = url.Values{"from": {"now-" + duration}, "to": {"now"}}.Encode()
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), link.String())
 			return err
 		},
 	}

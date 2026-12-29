@@ -11,7 +11,7 @@ import (
 
 	"github.com/optikklabs/optikk/internal/clierr"
 	"github.com/optikklabs/optikk/internal/clitime"
-	"github.com/optikklabs/optikk/internal/output"
+
 	"github.com/optikklabs/optikk/internal/queryclient"
 	"github.com/spf13/cobra"
 )
@@ -67,7 +67,7 @@ func newMonitorsListCmd(app *App) *cobra.Command {
 			}
 
 			headers := []string{"ID", "NAME", "TYPE", "STATUS", "PRIORITY", "MUTED"}
-			return output.WriteItems(out, headers, monitors, func(m queryclient.Monitor) []string {
+			return writePage(out, headers, monitors, func(m queryclient.Monitor) []string {
 				muted := "no"
 				if m.MutedUntilMs != nil && *m.MutedUntilMs > time.Now().UnixMilli() {
 					muted = "yes"
@@ -143,8 +143,7 @@ func newMonitorsCreateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out.Msg("✓ Created monitor %d: %s", mon.ID, mon.Name)
-			return out.WriteDocument(mon)
+			return out.Success(mon, "✓ Created monitor %d: %s", mon.ID, mon.Name)
 		},
 	}
 
@@ -183,8 +182,7 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out.Msg("✓ Updated monitor %d: %s", mon.ID, mon.Name)
-			return out.WriteDocument(mon)
+			return out.Success(mon, "✓ Updated monitor %d: %s", mon.ID, mon.Name)
 		},
 	}
 
@@ -220,8 +218,7 @@ func newMonitorsDeleteCmd(app *App) *cobra.Command {
 			if err := client.DeleteMonitor(cmd.Context(), id); err != nil {
 				return err
 			}
-			out.Msg("✓ Deleted monitor %d", id)
-			return nil
+			return out.Success(map[string]any{"id": id, "action": "deleted"}, "✓ Deleted monitor %d", id)
 		},
 	}
 
@@ -264,8 +261,7 @@ func newMonitorsMuteCmd(app *App) *cobra.Command {
 			if err := client.MuteMonitor(cmd.Context(), id, durationSec); err != nil {
 				return err
 			}
-			out.Msg("✓ Muted monitor %d for %s", id, duration)
-			return nil
+			return out.Success(map[string]any{"id": id, "action": "muted"}, "✓ Muted monitor %d for %s", id, duration)
 		},
 	}
 
@@ -296,8 +292,7 @@ func newMonitorsUnmuteCmd(app *App) *cobra.Command {
 			if err := client.UnmuteMonitor(cmd.Context(), id); err != nil {
 				return err
 			}
-			out.Msg("✓ Unmuted monitor %d", id)
-			return nil
+			return out.Success(map[string]any{"id": id, "action": "unmuted"}, "✓ Unmuted monitor %d", id)
 		},
 	}
 	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
@@ -326,8 +321,7 @@ func newMonitorsAckCmd(app *App) *cobra.Command {
 			if err := client.AckMonitor(cmd.Context(), id); err != nil {
 				return err
 			}
-			out.Msg("✓ Acknowledged monitor %d", id)
-			return nil
+			return out.Success(map[string]any{"id": id, "action": "acknowledged"}, "✓ Acknowledged monitor %d", id)
 		},
 	}
 	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "print the planned request without sending it")
