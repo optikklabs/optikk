@@ -17,7 +17,7 @@ func TestSignupNonInteractiveNamesMissingFlags(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetIn(&bytes.Buffer{}) // not a TTY
 
-	_, err := signupInteractive(cmd, apiclient.New("grpc.example.com:443"), "grpc.example.com:443",
+	_, _, err := signupInteractive(cmd, apiclient.New("grpc.example.com:443"), "grpc.example.com:443",
 		signupInput{Email: "a@b.c"}, false)
 
 	var e *clierr.Error
@@ -42,7 +42,7 @@ func TestWriteResultEmitsJSONInAgentMode(t *testing.T) {
 
 	doc := signupDoc{Status: signupStatusCreated, APIKey: "tk_x",
 		Tenant: &tenantInfo{ID: 7, Name: "acme"},
-		OTLP:   newOTLPInfo("grpc.optikk.in:443", "tk_x")}
+		OTLP:   &otlpInfo{Endpoint: "https://ingest.optikk.in:4318", Headers: "x-api-key=tk_x"}}
 	humanCalled := false
 	if err := writeResult(cmd, app, doc, func(w io.Writer) { humanCalled = true }); err != nil {
 		t.Fatal(err)
@@ -107,5 +107,29 @@ func TestAgentSchemaIsParseable(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Errorf("schema commands missing %q", want)
 		}
+	}
+}
+
+func TestVersionOutputFormats(t *testing.T) {
+	isolateHome(t)
+
+	code, out := runCLI(t, "--agent", "version")
+	if code != 0 {
+		t.Fatalf("agent version exit = %d: %s", code, out)
+	}
+	var doc versionDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("agent version is not JSON: %v\n%s", err, out)
+	}
+	if doc.Version == "" || doc.Commit == "" || doc.Built == "" {
+		t.Errorf("incomplete versionDoc: %+v", doc)
+	}
+
+	code, table := runCLI(t, "-o", "table", "version")
+	if code != 0 {
+		t.Fatalf("table version exit = %d: %s", code, table)
+	}
+	if !strings.Contains(table, "optikk "+doc.Version) || !strings.Contains(table, "commit "+doc.Commit) {
+		t.Errorf("unexpected table output: %q", table)
 	}
 }

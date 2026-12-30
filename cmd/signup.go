@@ -2,10 +2,9 @@ package cmd
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
-	"net"
-	"net/url"
 	"os"
 	"strings"
 
@@ -32,11 +31,11 @@ func newSignupCmd(app *App) *cobra.Command {
 			}
 			client := apiclient.New(apiBase)
 			defer func() { _ = client.Close() }()
-			res, err := signupInteractive(cmd, client, apiBase, si, allowPrompt(cmd, app))
+			res, otlp, err := signupInteractive(cmd, client, apiBase, si, allowPrompt(cmd, app))
 			if err != nil {
 				return err
 			}
-			doc := newSignupDoc(res, apiBase)
+			doc := newSignupDoc(res, otlp)
 			return writeResult(cmd, app, doc, func(w io.Writer) {
 				if doc.Status == signupStatusPending {
 					_, _ = fmt.Fprintf(w, "✓ %s\n", doc.Message)
@@ -94,7 +93,7 @@ type otlpInfo struct {
 	Headers  string `json:"headers"`
 }
 
-func newSignupDoc(res apiclient.SignupResult, apiBase string) signupDoc {
+func newSignupDoc(res apiclient.SignupResult, otlp *otlpInfo) signupDoc {
 	if res.Message != "" {
 		return signupDoc{Status: signupStatusPending, Message: res.Message, Next: "optikk login"}
 	}
@@ -103,16 +102,28 @@ func newSignupDoc(res apiclient.SignupResult, apiBase string) signupDoc {
 		Tenant:      &tenantInfo{ID: res.Tenant.ID, Name: res.Tenant.Name},
 		APIKey:      res.APIKey,
 		TokenCached: res.AccessToken != "",
-		OTLP:        newOTLPInfo(apiBase, res.APIKey),
+		OTLP:        otlp,
 		DocsURL:     endpoint.DocsURL,
 	}
 }
 
-func newOTLPInfo(apiBase, apiKey string) *otlpInfo {
-	return &otlpInfo{
-		Endpoint: otlpEndpoint(apiBase),
-		Headers:  "x-api-key=" + apiKey,
+func resolveOTLPInfo(ctx context.Context, client *apiclient.Client, apiKey string) (*otlpInfo, error) {
+	if v := strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")); v != "" {
+		return &otlpInfo{Endpoint: v, Headers: "x-api-key=" + apiKey}, nil
 	}
+	ep, err := client.GetIngestionEndpoints(ctx)
+	if err != nil {
+		return nil, err
+	}
+	target := ep.HTTP
+	if target == "" {
+		target = ep.GRPC
+	}
+	header := ep.HeaderName
+	if header == "" {
+		header = "x-api-key"
+	}
+	return &otlpInfo{Endpoint: target, Headers: header + "=" + apiKey}, nil
 }
 
 // printOTLPSnippet renders the copy-pasteable SDK env pair for humans.
@@ -164,16 +175,16 @@ func stdinIsTerminal(cmd *cobra.Command) bool {
 }
 
 // signupInteractive completes any missing fields (by prompting, when allowed),
-// signs up, and caches the JWT.
-func signupInteractive(cmd *cobra.Command, client *apiclient.Client, apiBase string, si signupInput, allowPrompt bool) (apiclient.SignupResult, error) {
+// signs up, caches the JWT, and fetches the server-advertised OTLP endpoint.
+func signupInteractive(cmd *cobra.Command, client *apiclient.Client, apiBase string, si signupInput, allowPrompt bool) (apiclient.SignupResult, *otlpInfo, error) {
 	if !allowPrompt {
 		if missing := si.missingFlags(); len(missing) > 0 {
-			return apiclient.SignupResult{}, clierr.New(clierr.Usage,
+			return apiclient.SignupResult{}, nil, clierr.New(clierr.Usage,
 				"missing required flags for non-interactive signup: "+strings.Join(missing, " "),
 				"pass every flag (--accept-terms records the user's consent to https://optikk.in/terms), or run interactively in a terminal")
 		}
 	} else if err := promptSignupInput(cmd, &si); err != nil {
-		return apiclient.SignupResult{}, err
+		return apiclient.SignupResult{}, nil, err
 	}
 
 	res, err := client.Signup(cmd.Context(), apiclient.SignupRequest{
@@ -181,18 +192,27 @@ func signupInteractive(cmd *cobra.Command, client *apiclient.Client, apiBase str
 		AcceptedTerms: si.AcceptTerms,
 	})
 	if err != nil {
-		return apiclient.SignupResult{}, fmt.Errorf("signup failed: %w", err)
+		return apiclient.SignupResult{}, nil, fmt.Errorf("signup failed: %w", err)
 	}
-	if res.AccessToken != "" {
-		if err := apiclient.SaveSession(apiBase, apiclient.SessionUpdate{
-			AccessToken: res.AccessToken,
-			Email:       si.Email,
-			TenantID:    res.Tenant.ID,
-		}); err != nil {
-			return apiclient.SignupResult{}, err
-		}
+	if res.AccessToken == "" {
+		return res, nil, nil
 	}
-	return res, nil
+	if err := apiclient.SaveSession(apiBase, apiclient.SessionUpdate{
+		AccessToken: res.AccessToken,
+		Email:       si.Email,
+		TenantID:    res.Tenant.ID,
+	}); err != nil {
+		return apiclient.SignupResult{}, nil, err
+	}
+	if res.Message != "" {
+		return res, nil, nil
+	}
+	client.SetToken(res.AccessToken)
+	otlp, err := resolveOTLPInfo(cmd.Context(), client, res.APIKey)
+	if err != nil {
+		return apiclient.SignupResult{}, nil, err
+	}
+	return res, otlp, nil
 }
 
 // promptSignupInput fills empty fields from the terminal.
@@ -243,37 +263,6 @@ func confirmTerms(cmd *cobra.Command, in *bufio.Reader, si *signupInput) error {
 	default:
 		return fmt.Errorf("signup requires accepting the Terms of Service and Privacy Policy")
 	}
-}
-
-// otlpEndpoint maps a gRPC target (host:port or grpcs://host:port) to the
-// public OTLP/HTTP entrypoint (:4318), swapping a leading grpc label to ingest.
-func otlpEndpoint(target string) string {
-	if v := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); v != "" {
-		return v
-	}
-	raw := strings.TrimSpace(target)
-	scheme := "https"
-	hostport := raw
-	if strings.Contains(raw, "://") {
-		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" {
-			return raw
-		}
-		hostport = u.Host
-	}
-	host := hostport
-	if h, _, err := net.SplitHostPort(hostport); err == nil {
-		host = h
-	}
-	if label, rest, found := strings.Cut(host, "."); found && label == "grpc" {
-		host = "ingest." + rest
-	}
-	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-		if !strings.Contains(raw, "://") {
-			scheme = "http"
-		}
-	}
-	return scheme + "://" + net.JoinHostPort(host, "4318")
 }
 
 // promptIfEmpty returns value, or reads one line from in after printing label.

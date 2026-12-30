@@ -121,7 +121,7 @@ func newTracesRelatedCmd(app *App) *cobra.Command {
 		Example: `  optikk traces related <id> --service api --operation "GET /users" --from 1h`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if service == "" || operation == "" {
-				return fmt.Errorf("--service and --operation are required")
+				return clierr.New(clierr.Usage, "--service and --operation are required", "run: optikk traces related --help")
 			}
 			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 			if err != nil {

@@ -67,7 +67,7 @@ type TagsResponse struct {
 	Items []TagEntry `json:"items"`
 }
 
-func (c *Client) ListMetricNames(ctx context.Context, startMs, endMs int64, search string) (*MetricNamesResponse, error) {
+func (c *Client) ListMetricNames(ctx context.Context, startMs, endMs int64, search string, limit int) (*MetricNamesResponse, error) {
 	conn, err := c.ensureConn()
 	if err != nil {
 		return nil, err
@@ -75,7 +75,7 @@ func (c *Client) ListMetricNames(ctx context.Context, startMs, endMs int64, sear
 	rctx, cancel := c.callCtx(ctx)
 	defer cancel()
 	resp, err := metricsv1.NewMetricsServiceClient(conn).ListMetricNames(rctx, &metricsv1.ListMetricNamesRequest{
-		StartMs: startMs, EndMs: endMs, Search: search,
+		StartMs: startMs, EndMs: endMs, Search: search, Limit: int32(limit),
 	})
 	if err != nil {
 		return nil, clierr.FromGRPC(c.target, "MetricsService.ListMetricNames", err)

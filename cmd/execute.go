@@ -15,19 +15,22 @@ import (
 // Execute runs the CLI and returns the process exit code. Failures are
 // rendered on stderr — prose with an indented hint for humans, a single JSON
 // envelope in agent mode — and the exit code follows the clierr taxonomy.
+// exitCodeError carries a non-zero exit code for commands (like `status`)
+// that already printed a complete report to stdout.
+type exitCodeError struct{ code int }
+
+func (e exitCodeError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
+
 func Execute() int {
 	app := &App{}
 	root := newRootCmd(app)
-	err := root.Execute()
+	err := executeRoot(root)
 	if err == nil {
 		return 0
 	}
-
-	// A silent exit carries a status, not a failure; the command has already
-	// said what it needed to on stdout.
-	var silent SilentExitError
-	if errors.As(err, &silent) {
-		return silent.Code
+	var coded exitCodeError
+	if errors.As(err, &coded) {
+		return coded.code
 	}
 
 	if agentModeForErrors(app) {
@@ -39,6 +42,35 @@ func Execute() int {
 		}
 	}
 	return clierr.ExitCode(err)
+}
+
+func executeRoot(root *cobra.Command) error {
+	cmd, err := root.ExecuteC()
+	return classifyUsageError(cmd, err)
+}
+
+// classifyUsageError maps Cobra's own invocation errors (arg counts, required
+// flags, unknown subcommands) to clierr.Usage so they exit 2 consistently.
+func classifyUsageError(cmd *cobra.Command, err error) error {
+	if err == nil {
+		return nil
+	}
+	var existing *clierr.Error
+	if errors.As(err, &existing) {
+		return err
+	}
+	msg := err.Error()
+	if strings.HasPrefix(msg, "accepts ") ||
+		strings.HasPrefix(msg, "requires ") ||
+		strings.HasPrefix(msg, "unknown command ") ||
+		strings.HasPrefix(msg, "required flag(s) ") {
+		path := "optikk"
+		if cmd != nil {
+			path = cmd.CommandPath()
+		}
+		return clierr.New(clierr.Usage, msg, "run: "+path+" --help")
+	}
+	return err
 }
 
 // agentModeForErrors decides how to render a failure. App.AgentMode is

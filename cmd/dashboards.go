@@ -303,13 +303,9 @@ func newDashboardsImportCmd(app *App) *cobra.Command {
 		Short:   "Import a dashboard from JSON",
 		Example: `  optikk dashboards import -f dashboard.json --name "API Overview Copy"`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			data, err := os.ReadFile(file)
-			if err != nil {
-				return fmt.Errorf("reading import file: %w", err)
-			}
 			var export queryclient.DashboardExport
-			if err := json.Unmarshal(data, &export); err != nil {
-				return fmt.Errorf("parsing import file: %w", err)
+			if err := readJSONInto(cmd, file, &export); err != nil {
+				return err
 			}
 			if strings.TrimSpace(export.Page.Name) == "" || export.Widgets == nil {
 				return clierr.New(clierr.Usage, "invalid dashboard export", "expected page.name and a widgets array in the import file")

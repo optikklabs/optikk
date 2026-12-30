@@ -5,7 +5,6 @@ import (
 	"io"
 
 	"github.com/optikklabs/optikk/v2/internal/clierr"
-	"github.com/optikklabs/optikk/v2/internal/queryclient"
 	"github.com/spf13/cobra"
 )
 
@@ -25,9 +24,16 @@ func newKeysCmd(app *App) *cobra.Command {
 
 func newKeysEndpointsCmd(app *App) *cobra.Command {
 	return &cobra.Command{Use: "endpoints", Short: "Show tenant OTLP ingestion endpoints", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		return writeJSONRequest(cmd, app, func(client *queryclient.Client) (any, error) {
-			return client.GetIngestionEndpoints(cmd.Context())
-		})
+		client, err := adminClient(cmd, app)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = client.Close() }()
+		ep, err := client.GetIngestionEndpoints(cmd.Context())
+		if err != nil {
+			return err
+		}
+		return resolveOutput(cmd, app).WriteDocument(ep)
 	}}
 }
 

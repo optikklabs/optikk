@@ -3,7 +3,7 @@ module github.com/optikklabs/optikk/v2
 go 1.26.1
 
 require (
-	github.com/optikklabs/proto v0.1.0
+	github.com/optikklabs/proto v0.3.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/zalando/go-keyring v0.2.9

@@ -3,6 +3,9 @@ package grpcx
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -35,13 +38,37 @@ func (c callCredentials) GetRequestMetadata(context.Context, ...string) (map[str
 
 func (callCredentials) RequireTransportSecurity() bool { return true }
 
+// clientTLSConfig builds a TLS 1.3 client config using system root CAs, plus
+// SSL_CERT_FILE when set (Go on macOS otherwise ignores SSL_CERT_FILE).
+func clientTLSConfig() (*tls.Config, error) {
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13}
+	caFile := strings.TrimSpace(os.Getenv("SSL_CERT_FILE"))
+	if caFile == "" {
+		return cfg, nil
+	}
+	pem, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("read SSL_CERT_FILE %q: %w", caFile, err)
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("SSL_CERT_FILE %q contains no valid PEM certificates", caFile)
+	}
+	cfg.RootCAs = pool
+	return cfg, nil
+}
+
 // Dial opens a TLS 1.3 gRPC channel using system root CAs with gzip enabled.
 func Dial(target, token string, tenantID int64, streaming bool) (*grpc.ClientConn, error) {
-	creds := credentials.NewTLS(&tls.Config{
-		MinVersion: tls.VersionTLS13,
-	})
+	tlsCfg, err := clientTLSConfig()
+	if err != nil {
+		return nil, err
+	}
 	opts := []grpc.DialOption{
-		grpc.WithTransportCredentials(creds),
+		grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)),
 		grpc.WithDefaultCallOptions(grpc.UseCompressor(gzip.Name)),
 	}
 	if token != "" || tenantID > 0 {

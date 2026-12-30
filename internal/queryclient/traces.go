@@ -106,16 +106,22 @@ func (c *Client) GetTraceRange(ctx context.Context, traceID string, startMs, end
 	return traceDetailMap(d), nil
 }
 
-func traceDetailMap(d *tracesv1.TraceDetail) map[string]any {
-	out := map[string]any{
-		"summary":      d.Summary,
-		"spans":        d.Spans,
-		"criticalPath": d.CriticalPath,
-		"errorPath":    d.ErrorPath,
-		"serviceMap":   fromProtoTopology(d.ServiceMap),
-		"errors":       d.Errors,
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
 	}
-	return out
+	return s
+}
+
+func traceDetailMap(d *tracesv1.TraceDetail) map[string]any {
+	return map[string]any{
+		"summary":      d.Summary,
+		"spans":        nonNil(d.Spans),
+		"criticalPath": nonNil(d.CriticalPath),
+		"errorPath":    nonNil(d.ErrorPath),
+		"serviceMap":   fromProtoTopology(d.ServiceMap),
+		"errors":       nonNil(d.Errors),
+	}
 }
 
 func (c *Client) TraceFacets(ctx context.Context, req TracesTrendRequest) (any, error) {

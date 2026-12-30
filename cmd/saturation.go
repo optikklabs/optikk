@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 	"github.com/optikklabs/optikk/v2/internal/output"
 	"github.com/optikklabs/optikk/v2/internal/queryclient"
 	"github.com/spf13/cobra"
@@ -199,10 +200,10 @@ func newDatabaseSeriesCmd(app *App) *cobra.Command {
 	var limit int
 	cmd := &cobra.Command{Use: "db-query-series", Short: "Compare database query latency series", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if (collection == "") == (queryHash == "") {
-			return fmt.Errorf("exactly one of --collection or --query-hash is required")
+			return clierr.New(clierr.Usage, "exactly one of --collection or --query-hash is required", "run: optikk saturation db-query-series --help")
 		}
 		if queryHash != "" && !databaseQueryHash.MatchString(queryHash) {
-			return fmt.Errorf("--query-hash must be 16 lowercase hexadecimal characters")
+			return clierr.New(clierr.Usage, "--query-hash must be 16 lowercase hexadecimal characters", "")
 		}
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {
@@ -230,7 +231,7 @@ func newDatabaseDetailCmd(app *App, use, short, kind string, withLimit bool) *co
 	var limit int
 	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if !databaseQueryHash.MatchString(args[0]) {
-			return fmt.Errorf("hash must be 16 lowercase hexadecimal characters")
+			return clierr.New(clierr.Usage, "hash must be 16 lowercase hexadecimal characters", "")
 		}
 		client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 		if err != nil {

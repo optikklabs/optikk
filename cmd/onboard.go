@@ -37,14 +37,14 @@ func newOnboardCmd(app *App) *cobra.Command {
 				doc.Account = "cached_session"
 				doc.Hint = "existing session has no retrievable API key — run: optikk keys rotate (invalidates the old key)"
 			} else {
-				res, err := signupInteractive(cmd, client, apiBase, si, allowPrompt(cmd, app))
+				res, otlp, err := signupInteractive(cmd, client, apiBase, si, allowPrompt(cmd, app))
 				if err != nil {
 					return err
 				}
 				doc.Account = "created"
 				doc.Tenant = &tenantInfo{ID: res.Tenant.ID, Name: res.Tenant.Name}
 				doc.APIKey = res.APIKey
-				doc.OTLP = newOTLPInfo(apiBase, res.APIKey)
+				doc.OTLP = otlp
 			}
 
 			return writeResult(cmd, app, doc, func(w io.Writer) {

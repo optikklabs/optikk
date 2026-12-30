@@ -9,7 +9,6 @@ CLI for [Optikk](https://optikk.in) — query traces, logs, metrics, errors, inf
 - **Breaking flag/config changes:** `--api-url` / `OPTIKK_API_URL` / `api_url` are replaced by `--grpc-addr` / `OPTIKK_GRPC_ADDR` / `grpc_addr` (default `grpc.optikk.in:443`, accepts `host:port` or `grpcs://host:port`; plaintext schemes are rejected).
 - **Live streaming:** `optikk logs tail`, `optikk traces tail`, and `optikk monitors watch`.
 - **Auth:** RFC 8628 device authorization via gRPC (`AuthService.StartDeviceAuth` + `WatchDeviceAuth` stream).
-- **Upgrades:** `optikk update` checks `MetaService.GetLatestCLIVersion` over gRPC and prints package-manager upgrade commands (`brew`, `install.sh`, `go install`).
 - **Dashboards & monitors:** Dashboard updates use `FieldMask`; pass `--favorite=false`, `--tags=` or `--description=` to clear fields. List responses include `results` and `pageInfo`.
 
 ## Install
@@ -26,7 +25,7 @@ curl -fsSL https://optikk.in/install.sh | sh
 go install github.com/optikklabs/optikk/v2@latest
 ```
 
-Upgrade: `brew upgrade optikklabs/tap/optikk` or re-run `install.sh`. Run `optikk update --check` in CI (exits `10` when a newer version is available).
+Upgrade: `brew upgrade optikklabs/tap/optikk` or re-run `install.sh`.
 
 ## Quick start
 
@@ -44,7 +43,7 @@ optikk monitors watch
 
 - `--agent` (or `OPTIKK_AGENT=1`) emits JSON on stdout (NDJSON for streaming commands) and JSON errors on stderr.
 - `--dry-run` previews mutations (`{dry_run, rpc, request}`); `--fields a,b` projects output; destructive commands require `--yes`.
-- `optikk agent schema` prints the full command tree and exit codes (`0` ok · `1` err · `2` usage · `3` auth · `4` net · `5` api · `10` update).
+- `optikk agent schema` prints the full command tree and exit codes (`0` ok · `1` err · `2` usage · `3` auth · `4` net · `5` api).
 - Run `optikk --help` or `optikk <cmd> --help` for flags. See [llms.txt](llms.txt) and [NOTICE](NOTICE).
 
 ## Releases

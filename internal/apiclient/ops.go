@@ -478,3 +478,23 @@ func (c *Client) ApproveDevice(ctx context.Context, userCode string) error {
 	}
 	return nil
 }
+
+type IngestionEndpoints struct {
+	GRPC       string `json:"grpc"`
+	HTTP       string `json:"http"`
+	HeaderName string `json:"headerName"`
+}
+
+func (c *Client) GetIngestionEndpoints(ctx context.Context) (IngestionEndpoints, error) {
+	conn, err := c.ensureConn()
+	if err != nil {
+		return IngestionEndpoints{}, err
+	}
+	rctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	resp, err := accountv1.NewAccountServiceClient(conn).GetIngestionEndpoints(rctx, &commonv1.Empty{})
+	if err != nil {
+		return IngestionEndpoints{}, clierr.FromGRPC(c.target, "AccountService.GetIngestionEndpoints", err)
+	}
+	return IngestionEndpoints{GRPC: resp.Grpc, HTTP: resp.Http, HeaderName: resp.HeaderName}, nil
+}

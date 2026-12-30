@@ -28,11 +28,12 @@ func newMetricsCmd(app *App) *cobra.Command {
 
 func newMetricsListCmd(app *App) *cobra.Command {
 	var from, to, search string
+	var limit int
 
 	cmd := &cobra.Command{
 		Use:     "list",
 		Short:   "List available metric names",
-		Example: `  optikk metrics list --from 1h --search cpu`,
+		Example: `  optikk metrics list --from 1h --search cpu --limit 100`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := resolveClient(cmd, app)
 			if err != nil {
@@ -46,7 +47,7 @@ func newMetricsListCmd(app *App) *cobra.Command {
 				return err
 			}
 
-			resp, err := client.ListMetricNames(cmd.Context(), startMs, endMs, search)
+			resp, err := client.ListMetricNames(cmd.Context(), startMs, endMs, search, limit)
 			if err != nil {
 				return err
 			}
@@ -64,6 +65,7 @@ func newMetricsListCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&from, "from", "1h", "start time")
 	cmd.Flags().StringVar(&to, "to", "now", "end time")
 	cmd.Flags().StringVar(&search, "search", "", "filter metric names by substring")
+	cmd.Flags().IntVar(&limit, "limit", 500, "max metric names to return (1-1000)")
 	return cmd
 }
 
@@ -89,7 +91,7 @@ func newMetricsQueryCmd(app *App) *cobra.Command {
 			}
 
 			if aggregation == "" {
-				names, err := client.ListMetricNames(cmd.Context(), startMs, endMs, metric)
+				names, err := client.ListMetricNames(cmd.Context(), startMs, endMs, metric, 1)
 				if err != nil {
 					return err
 				}
@@ -219,13 +221,11 @@ func newMetricsQueryFileCmd(app *App) *cobra.Command {
 						if s, ok := item.(string); ok {
 							vals = append(vals, s)
 						} else {
-							return fmt.Errorf("metric filter %q values must be strings", w.Key)
+							return clierr.New(clierr.Usage, fmt.Sprintf("metric filter %q values must be strings", w.Key), "")
 						}
 					}
-				case nil:
-					return fmt.Errorf("metric filter %q value must be a string or list of strings", w.Key)
 				default:
-					return fmt.Errorf("metric filter %q value must be a string or list of strings", w.Key)
+					return clierr.New(clierr.Usage, fmt.Sprintf("metric filter %q value must be a string or list of strings", w.Key), "")
 				}
 				where[j] = queryclient.MetricFilter{Key: w.Key, Operator: w.Operator, Values: vals}
 			}

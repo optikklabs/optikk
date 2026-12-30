@@ -1,9 +1,7 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/optikklabs/optikk/v2/internal/clierr"
@@ -168,13 +166,9 @@ func newMonitorsCreateCmd(app *App) *cobra.Command {
 		Short:   "Create a monitor from a JSON file",
 		Example: `  optikk monitors create --file monitor.json`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			data, err := os.ReadFile(file)
-			if err != nil {
-				return fmt.Errorf("reading file: %w", err)
-			}
 			var spec queryclient.MonitorSpec
-			if err := json.Unmarshal(data, &spec); err != nil {
-				return fmt.Errorf("parsing monitor file: %w", err)
+			if err := readJSONInto(cmd, file, &spec); err != nil {
+				return err
 			}
 			if isDryRun {
 				return dryRun(cmd, app, "MonitorsService.CreateMonitor", spec)
@@ -193,7 +187,7 @@ func newMonitorsCreateCmd(app *App) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON file with monitor definition (required)")
+	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON file with monitor definition, or - for stdin (required)")
 	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "validate input and print the planned request without sending it")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
@@ -208,17 +202,13 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 		Short: "Update a monitor from a JSON file",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			data, err := os.ReadFile(file)
-			if err != nil {
-				return fmt.Errorf("reading file: %w", err)
-			}
 			id, err := parsePositiveID(args[0])
 			if err != nil {
 				return err
 			}
 			var spec queryclient.MonitorSpec
-			if err := json.Unmarshal(data, &spec); err != nil {
-				return fmt.Errorf("parsing monitor file: %w", err)
+			if err := readJSONInto(cmd, file, &spec); err != nil {
+				return err
 			}
 			if isDryRun {
 				return dryRun(cmd, app, "MonitorsService.UpdateMonitor", map[string]any{"id": id, "spec": spec})
@@ -237,7 +227,7 @@ func newMonitorsUpdateCmd(app *App) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON file with monitor definition (required)")
+	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON file with monitor definition, or - for stdin (required)")
 	cmd.Flags().BoolVar(&isDryRun, "dry-run", false, "validate input and print the planned request without sending it")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd

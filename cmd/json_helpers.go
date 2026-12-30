@@ -33,16 +33,20 @@ func readJSONInto(cmd *cobra.Command, file string, out any) error {
 
 	dec := json.NewDecoder(r)
 	if err := dec.Decode(out); err != nil {
-		return fmt.Errorf("decode JSON input: %w", err)
+		return jsonUsageErr(err.Error())
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); err != io.EOF {
 		if err == nil {
-			return fmt.Errorf("decode JSON input: expected one JSON document")
+			return jsonUsageErr("expected one JSON document")
 		}
-		return fmt.Errorf("decode JSON input: %w", err)
+		return jsonUsageErr(err.Error())
 	}
 	return nil
+}
+
+func jsonUsageErr(msg string) error {
+	return clierr.New(clierr.Usage, "decode JSON input: "+msg, "")
 }
 
 func parsePositiveID(raw string) (int64, error) {

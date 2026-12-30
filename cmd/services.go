@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 	"github.com/optikklabs/optikk/v2/internal/clitime"
 	"github.com/optikklabs/optikk/v2/internal/output"
 	"github.com/optikklabs/optikk/v2/internal/queryclient"
@@ -156,7 +157,7 @@ func newServicesSummaryCmd(app *App) *cobra.Command {
 		Example: `  optikk services summary --service api --from 1h`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if service == "" {
-				return fmt.Errorf("--service is required")
+				return clierr.New(clierr.Usage, "--service is required", "run: optikk services summary --help")
 			}
 			client, out, startMs, endMs, err := setupRange(cmd, app, from, to)
 			if err != nil {

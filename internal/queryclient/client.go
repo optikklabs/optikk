@@ -5,7 +5,6 @@ import (
 
 	"google.golang.org/grpc"
 
-	accountv1 "github.com/optikklabs/proto/gen/go/optikk/query/account/v1"
 	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
 	deploymentsv1 "github.com/optikklabs/proto/gen/go/optikk/query/deployments/v1"
 	llmv1 "github.com/optikklabs/proto/gen/go/optikk/query/llm/v1"
@@ -92,20 +91,6 @@ func fromProtoPageInfo(p *commonv1.PageInfo) PageInfo {
 		return PageInfo{}
 	}
 	return PageInfo{HasMore: p.HasMore, NextCursor: p.NextCursor, Limit: int(p.Limit)}
-}
-
-func (c *Client) GetIngestionEndpoints(ctx context.Context) (any, error) {
-	conn, err := c.ensureConn()
-	if err != nil {
-		return nil, err
-	}
-	rctx, cancel := c.callCtx(ctx)
-	defer cancel()
-	resp, err := accountv1.NewAccountServiceClient(conn).GetIngestionEndpoints(rctx, &commonv1.Empty{})
-	if err != nil {
-		return nil, clierr.FromGRPC(c.target, "AccountService.GetIngestionEndpoints", err)
-	}
-	return map[string]string{"grpc": resp.Grpc, "headerName": resp.HeaderName}, nil
 }
 
 func (c *Client) ListDeployments(ctx context.Context, startMs, endMs int64) (any, error) {

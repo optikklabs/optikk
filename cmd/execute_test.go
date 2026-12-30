@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,9 +21,13 @@ func runCLI(t *testing.T, args ...string) (int, string) {
 	root.SetErr(&out)
 	root.SetIn(&bytes.Buffer{}) // never a TTY in tests
 	root.SetArgs(args)
-	err := root.Execute()
+	err := executeRoot(root)
 	if err == nil {
 		return 0, out.String()
+	}
+	var coded exitCodeError
+	if errors.As(err, &coded) {
+		return coded.code, out.String()
 	}
 	return clierr.ExitCode(err), out.String()
 }
@@ -52,9 +57,16 @@ func TestExitCodesEndToEnd(t *testing.T) {
 		{name: "monitors delete without --yes is usage", args: []string{"--agent", "monitors", "delete", "1"}, want: 2},
 		{name: "keys revoke without --yes is usage", args: []string{"--agent", "keys", "revoke"}, want: 2},
 		{name: "unknown flag is usage", args: []string{"--agent", "traces", "search", "--nope"}, want: 2},
+		{name: "missing positional arg is usage", args: []string{"--agent", "traces", "related"}, want: 2},
+		{name: "extra positional arg is usage", args: []string{"--agent", "traces", "span-events", "a", "b"}, want: 2},
+		{name: "missing required flag is usage", args: []string{"--agent", "infra", "host-series", "colima"}, want: 2},
+		{name: "unknown subcommand is usage", args: []string{"--agent", "infra", "node-summary", "colima"}, want: 2},
+		{name: "manual missing --service is usage", args: []string{"--agent", "services", "summary"}, want: 2},
 		{name: "unauthenticated data command is auth", args: []string{"--agent", "traces", "search"}, want: 3},
 		{name: "unreachable api is network", args: []string{"--agent", "--grpc-addr", "127.0.0.1:1", "errors", "list"},
 			env: map[string]string{"OPTIKK_TOKEN": "x"}, want: 4},
+		{name: "status with unreachable api exits 4", args: []string{"--agent", "--grpc-addr", "127.0.0.1:1", "status"}, want: 4},
+		{name: "status with invalid grpc addr exits 2", args: []string{"--agent", "--grpc-addr", "grpc://localhost:19092", "status"}, want: 2},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

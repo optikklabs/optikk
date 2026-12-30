@@ -67,8 +67,7 @@ func newDeploymentDetailCmd(app *App, use, short, kind string) *cobra.Command {
 		},
 	}
 	addRangeFlags(cmd, &from, &to)
-	cmd.Flags().StringVar(&environment, "environment", "", "deployment environment (required)")
-	_ = cmd.MarkFlagRequired("environment")
+	cmd.Flags().StringVar(&environment, "environment", "", "deployment environment (optional when unambiguous)")
 	if kind == "errors" || kind == "endpoints" || kind == "dependencies" {
 		cmd.Flags().IntVar(&limit, "limit", 50, "max comparison rows")
 	}
