@@ -3,7 +3,7 @@ COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 PREFIX ?= /usr/local
 BINARY := optikk
-PKG := github.com/optikklabs/optikk/cmd
+PKG := github.com/optikklabs/optikk/v2/cmd
 LDFLAGS := -s -w -buildid= -X $(PKG).version=$(VERSION) -X $(PKG).commit=$(COMMIT) -X $(PKG).date=$(DATE)
 
 .PHONY: build install test snapshot size clean

@@ -1,4 +1,4 @@
-module github.com/optikklabs/optikk
+module github.com/optikklabs/optikk/v2
 
 go 1.26.1
 

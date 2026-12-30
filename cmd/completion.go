@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 	"github.com/spf13/cobra"
 )
 

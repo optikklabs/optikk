@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/optikklabs/optikk/cmd"
+	"github.com/optikklabs/optikk/v2/cmd"
 )
 
 func main() {

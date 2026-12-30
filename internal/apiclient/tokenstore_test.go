@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 	"github.com/zalando/go-keyring"
 )
 

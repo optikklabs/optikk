@@ -1,10 +1,10 @@
 package cmd
 
 import (
-	"github.com/optikklabs/optikk/internal/apiclient"
-	"github.com/optikklabs/optikk/internal/config"
-	"github.com/optikklabs/optikk/internal/endpoint"
-	"github.com/optikklabs/optikk/internal/output"
+	"github.com/optikklabs/optikk/v2/internal/apiclient"
+	"github.com/optikklabs/optikk/v2/internal/config"
+	"github.com/optikklabs/optikk/v2/internal/endpoint"
+	"github.com/optikklabs/optikk/v2/internal/output"
 	"github.com/spf13/cobra"
 )
 

@@ -2,8 +2,8 @@ package cmd
 
 import (
 	"bytes"
-	"github.com/optikklabs/optikk/internal/output"
-	"github.com/optikklabs/optikk/internal/queryclient"
+	"github.com/optikklabs/optikk/v2/internal/output"
+	"github.com/optikklabs/optikk/v2/internal/queryclient"
 	"go.yaml.in/yaml/v3"
 	"strings"
 	"testing"

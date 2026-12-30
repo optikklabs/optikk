@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/optikklabs/optikk/internal/apiclient"
-	"github.com/optikklabs/optikk/internal/browser"
+	"github.com/optikklabs/optikk/v2/internal/apiclient"
+	"github.com/optikklabs/optikk/v2/internal/browser"
 	"github.com/spf13/cobra"
 )
 

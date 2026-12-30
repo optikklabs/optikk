@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/optikklabs/optikk/internal/agentdocs"
+	"github.com/optikklabs/optikk/v2/internal/agentdocs"
 	"github.com/spf13/cobra"
 )
 

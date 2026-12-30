@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/optikklabs/optikk/internal/queryclient"
+	"github.com/optikklabs/optikk/v2/internal/queryclient"
 	"github.com/spf13/cobra"
 )
 

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 )
 
 const accessRefreshLeeway = 60 * time.Second

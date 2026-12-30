@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/optikklabs/optikk/internal/dsl"
-	"github.com/optikklabs/optikk/internal/queryclient"
+	"github.com/optikklabs/optikk/v2/internal/dsl"
+	"github.com/optikklabs/optikk/v2/internal/queryclient"
 	"github.com/spf13/cobra"
 )
 

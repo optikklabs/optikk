@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/optikklabs/optikk/internal/clierr"
-	"github.com/optikklabs/optikk/internal/endpoint"
-	"github.com/optikklabs/optikk/internal/queryclient"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/endpoint"
+	"github.com/optikklabs/optikk/v2/internal/queryclient"
 	"github.com/spf13/cobra"
 )
 

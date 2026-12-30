@@ -4,8 +4,8 @@ import (
 	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
 	logsv1 "github.com/optikklabs/proto/gen/go/optikk/query/logs/v1"
 	tracesv1 "github.com/optikklabs/proto/gen/go/optikk/query/traces/v1"
-	"github.com/optikklabs/optikk/internal/dsl"
-	"github.com/optikklabs/optikk/internal/grpcx"
+	"github.com/optikklabs/optikk/v2/internal/dsl"
+	"github.com/optikklabs/optikk/v2/internal/grpcx"
 )
 
 func attrsToProto(items []dsl.AttrFilter) []*commonv1.AttributeFilter {

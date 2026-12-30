@@ -5,9 +5,9 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/optikklabs/optikk/internal/apiclient"
-	"github.com/optikklabs/optikk/internal/clierr"
-	"github.com/optikklabs/optikk/internal/output"
+	"github.com/optikklabs/optikk/v2/internal/apiclient"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/output"
 	"github.com/spf13/cobra"
 )
 

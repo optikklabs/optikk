@@ -11,7 +11,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/optikklabs/optikk/internal/endpoint"
+	"github.com/optikklabs/optikk/v2/internal/endpoint"
 )
 
 //go:embed guide.md.tmpl

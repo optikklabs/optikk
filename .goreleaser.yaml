@@ -18,7 +18,7 @@ builds:
       - -trimpath
       - -buildvcs=false
     ldflags:
-      - -s -w -buildid= -X github.com/optikklabs/optikk/cmd.version={{ .Version }} -X github.com/optikklabs/optikk/cmd.commit={{ .ShortCommit }} -X github.com/optikklabs/optikk/cmd.date={{ .Date }}
+      - -s -w -buildid= -X github.com/optikklabs/optikk/v2/cmd.version={{ .Version }} -X github.com/optikklabs/optikk/v2/cmd.commit={{ .ShortCommit }} -X github.com/optikklabs/optikk/v2/cmd.date={{ .Date }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:

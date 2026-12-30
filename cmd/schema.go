@@ -3,7 +3,7 @@ package cmd
 import (
 	"encoding/json"
 
-	"github.com/optikklabs/optikk/internal/agentdocs"
+	"github.com/optikklabs/optikk/v2/internal/agentdocs"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )

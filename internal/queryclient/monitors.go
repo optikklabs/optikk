@@ -6,7 +6,7 @@ import (
 	"io"
 
 	monitorsv1 "github.com/optikklabs/proto/gen/go/optikk/query/monitors/v1"
-	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 )
 
 type ScopeTag struct {

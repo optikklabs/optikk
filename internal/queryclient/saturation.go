@@ -5,7 +5,7 @@ import (
 
 	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
 	saturationv1 "github.com/optikklabs/proto/gen/go/optikk/query/saturation/v1"
-	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 )
 
 type DatastoreSystem struct {

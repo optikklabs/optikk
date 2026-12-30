@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
-	"github.com/optikklabs/optikk/internal/grpcx"
+	"github.com/optikklabs/optikk/v2/internal/grpcx"
 )
 
 func TestTraceFilterContract(t *testing.T) {

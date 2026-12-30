@@ -9,9 +9,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/optikklabs/optikk/internal/apiclient"
-	"github.com/optikklabs/optikk/internal/clierr"
-	"github.com/optikklabs/optikk/internal/endpoint"
+	"github.com/optikklabs/optikk/v2/internal/apiclient"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/endpoint"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )

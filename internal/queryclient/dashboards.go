@@ -7,7 +7,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	dashboardsv1 "github.com/optikklabs/proto/gen/go/optikk/query/dashboards/v1"
-	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 )
 
 type DashboardOwner struct {

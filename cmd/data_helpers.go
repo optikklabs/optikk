@@ -5,10 +5,10 @@ import (
 	"io"
 	"time"
 
-	"github.com/optikklabs/optikk/internal/apiclient"
-	"github.com/optikklabs/optikk/internal/clitime"
-	"github.com/optikklabs/optikk/internal/output"
-	"github.com/optikklabs/optikk/internal/queryclient"
+	"github.com/optikklabs/optikk/v2/internal/apiclient"
+	"github.com/optikklabs/optikk/v2/internal/clitime"
+	"github.com/optikklabs/optikk/v2/internal/output"
+	"github.com/optikklabs/optikk/v2/internal/queryclient"
 	"github.com/spf13/cobra"
 )
 

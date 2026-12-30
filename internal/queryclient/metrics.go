@@ -4,7 +4,7 @@ import (
 	"context"
 
 	metricsv1 "github.com/optikklabs/proto/gen/go/optikk/query/metrics/v1"
-	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 )
 
 type MetricNameEntry struct {

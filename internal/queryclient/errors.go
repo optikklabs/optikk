@@ -5,8 +5,8 @@ import (
 
 	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
 	errorsv1 "github.com/optikklabs/proto/gen/go/optikk/query/errors/v1"
-	"github.com/optikklabs/optikk/internal/clierr"
-	"github.com/optikklabs/optikk/internal/dsl"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/dsl"
 )
 
 type ErrorGroup struct {

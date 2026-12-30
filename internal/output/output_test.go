@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 )
 
 func TestShouldColorPrecedence(t *testing.T) {

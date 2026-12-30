@@ -12,8 +12,8 @@ import (
 	authv1 "github.com/optikklabs/proto/gen/go/optikk/query/auth/v1"
 	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
 	usersv1 "github.com/optikklabs/proto/gen/go/optikk/query/users/v1"
-	"github.com/optikklabs/optikk/internal/clierr"
-	"github.com/optikklabs/optikk/internal/grpcx"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/grpcx"
 )
 
 var ErrAccessDenied = errors.New("sign-in was denied")

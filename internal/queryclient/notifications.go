@@ -7,7 +7,7 @@ import (
 
 	commonv1 "github.com/optikklabs/proto/gen/go/optikk/query/common/v1"
 	notificationsv1 "github.com/optikklabs/proto/gen/go/optikk/query/notifications/v1"
-	"github.com/optikklabs/optikk/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
 )
 
 type ChannelInput struct {

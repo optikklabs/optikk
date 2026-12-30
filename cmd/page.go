@@ -1,8 +1,8 @@
 package cmd
 
 import (
-	"github.com/optikklabs/optikk/internal/output"
-	"github.com/optikklabs/optikk/internal/queryclient"
+	"github.com/optikklabs/optikk/v2/internal/output"
+	"github.com/optikklabs/optikk/v2/internal/queryclient"
 )
 
 func writePage[T any](out *output.Writer, headers []string, page *queryclient.Page[T], row func(T) []string) error {

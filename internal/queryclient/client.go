@@ -10,8 +10,8 @@ import (
 	deploymentsv1 "github.com/optikklabs/proto/gen/go/optikk/query/deployments/v1"
 	llmv1 "github.com/optikklabs/proto/gen/go/optikk/query/llm/v1"
 	notificationsv1 "github.com/optikklabs/proto/gen/go/optikk/query/notifications/v1"
-	"github.com/optikklabs/optikk/internal/clierr"
-	"github.com/optikklabs/optikk/internal/grpcx"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/grpcx"
 )
 
 type Client struct {

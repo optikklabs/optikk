@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/optikklabs/optikk/internal/clierr"
-	"github.com/optikklabs/optikk/internal/config"
+	"github.com/optikklabs/optikk/v2/internal/clierr"
+	"github.com/optikklabs/optikk/v2/internal/config"
 	"github.com/zalando/go-keyring"
 )
 
